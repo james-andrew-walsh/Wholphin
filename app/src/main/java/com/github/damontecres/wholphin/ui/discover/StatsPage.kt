@@ -55,6 +55,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,6 +85,13 @@ class StatsViewModel
 
         // One call at a time, so that older numbers never replace newer ones
         private val mutex = Mutex()
+
+        init {
+            // A delete changed the library, so whatever is showing is out of date
+            viewModelScope.launchIO {
+                queueService.libraryChanges.drop(1).collect { refresh() }
+            }
+        }
 
         fun retry() {
             _state.update { if (it.stats is DataLoadingState.Success) it else it.copy(stats = DataLoadingState.Loading) }
@@ -122,7 +130,8 @@ fun StatsPage(
 ) {
     val state by viewModel.state.collectAsState()
 
-    // Each time the page shows, then once a minute while it does
+    // Each time the page shows, then once a minute while it does. The app keeps no stats between
+    // visits: the last reading shows only until this one replaces it
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {

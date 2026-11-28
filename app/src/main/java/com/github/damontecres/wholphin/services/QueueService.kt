@@ -46,6 +46,7 @@ private const val QUEUE_PORT = 8098
 private const val HTTP_OK = 200
 private const val HTTP_NOT_FOUND = 404
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+private const val ERROR_PARTIAL = "partial"
 
 // A delete resolves everything with Radarr, Sonarr, Seerr and Jellyfin before it acts, then acts in
 // each of them, which can take much longer than the other calls
@@ -173,6 +174,16 @@ class QueueService
          */
         val libraryAvailable: StateFlow<Boolean> = _libraryAvailable
 
+        private val _libraryChanges = MutableStateFlow(0)
+
+        /**
+         * Counts the deletes from the library made from the app, including ones that stopped
+         * partway, so that anything showing the library's size knows it is out of date. The app keeps
+         * no stats of its own: the Stats page fetches again when this changes, and the service clears
+         * its own cache after a delete.
+         */
+        val libraryChanges: StateFlow<Int> = _libraryChanges
+
         // The Seerr server and Jellyfin user that libraryAvailable is for
         private var librarySource: Pair<String?, Any?>? = null
 
@@ -217,9 +228,15 @@ class QueueService
          */
         suspend fun deleteFromLibrary(itemId: UUID): QueueResult<LibraryDeleteResponse> {
             Timber.i("Deleting %s from the library", itemId)
-            return call("v1/library/delete", libraryDeleteRequestBody(itemId.toString()), deleteClient) { code, body ->
-                parseQueueResponse(code, body)
+            val result =
+                call("v1/library/delete", libraryDeleteRequestBody(itemId.toString()), deleteClient) { code, body ->
+                    parseQueueResponse<LibraryDeleteResponse>(code, body)
+                }
+            // A delete that stopped partway may have removed files too
+            if (result is QueueResult.Success || (result as? QueueResult.Failure)?.error == ERROR_PARTIAL) {
+                _libraryChanges.update { it + 1 }
             }
+            return result
         }
 
         /**

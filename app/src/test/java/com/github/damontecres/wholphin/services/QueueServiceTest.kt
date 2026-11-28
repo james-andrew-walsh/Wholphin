@@ -537,6 +537,28 @@ class QueueServiceTest {
         }
 
     @Test
+    fun `a delete that removed anything makes the stats out of date`() =
+        runTest(testDispatcher) {
+            body = """{"deleted": {"type": "Movie", "name": "Film"}, "steps": []}"""
+            service.deleteFromLibrary(UUID.randomUUID())
+            assertEquals(1, service.libraryChanges.value)
+
+            // Stopped partway, some of it may be gone
+            code = 502
+            body = """{"error": "partial", "steps": []}"""
+            service.deleteFromLibrary(UUID.randomUUID())
+            assertEquals(2, service.libraryChanges.value)
+
+            // Refused before acting, or no answer: nothing known to have changed
+            code = 409
+            body = """{"error": "mismatch"}"""
+            service.deleteFromLibrary(UUID.randomUUID())
+            failure = IOException("Made up")
+            service.deleteFromLibrary(UUID.randomUUID())
+            assertEquals(2, service.libraryChanges.value)
+        }
+
+    @Test
     fun `a delete with no answer says so`() =
         runTest(testDispatcher) {
             failure = IOException("Made up timeout")
