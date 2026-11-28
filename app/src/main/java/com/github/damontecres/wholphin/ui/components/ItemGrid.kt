@@ -24,6 +24,7 @@ import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.refreshIfPaged
 import com.github.damontecres.wholphin.ui.cards.GridCard
 import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
 import com.github.damontecres.wholphin.ui.detail.CardGrid
@@ -74,6 +75,19 @@ class ItemGridViewModel
 
         private val _state = MutableStateFlow(ItemGridState())
         val state: StateFlow<ItemGridState> = _state
+
+        // A delete replayed from before this page existed is already gone from what it loads
+        private val createdAt = System.currentTimeMillis()
+
+        init {
+            // A delete from any page leaves the grid
+            viewModelScope.launchIO {
+                mediaManagementService.deletedItemFlow.collect { deleted ->
+                    if (deleted.at < createdAt) return@collect
+                    (state.value.items as? DataLoadingState.Success)?.data?.refreshIfPaged()
+                }
+            }
+        }
 
         init {
             viewModelScope.launchIO {

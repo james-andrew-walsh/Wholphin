@@ -29,6 +29,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
@@ -59,7 +60,10 @@ class TestFavoritesViewModel {
     private val favoriteWatchManager: FavoriteWatchManager = mockk()
     private val backdropService: BackdropService = mockk()
     private val userPreferencesService: UserPreferencesService = mockk()
-    private val mediaManagementService: MediaManagementService = mockk()
+    private val mediaManagementService: MediaManagementService =
+        mockk {
+            every { deletedItemFlow } returns MutableSharedFlow()
+        }
     private val streamChoiceService: StreamChoiceService = mockk()
     private val serverReportService: ServerReportService = mockk()
     private val filterOptionCache: FilterOptionCache = mockk()

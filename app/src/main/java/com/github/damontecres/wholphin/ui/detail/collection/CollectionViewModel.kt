@@ -24,6 +24,7 @@ import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.refreshIfPaged
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.data.RowColumn
@@ -437,6 +438,20 @@ class CollectionViewModel
             item: BaseItem,
             appPreferences: AppPreferences,
         ): Boolean = mediaManagementService.canDelete(item, appPreferences)
+
+        // A delete replayed from before this page existed is already gone from what it loads
+        private val createdAt = System.currentTimeMillis()
+
+        init {
+            // A delete from any page leaves the collection
+            viewModelScope.launchIO {
+                mediaManagementService.deletedItemFlow.collect { deleted ->
+                    if (deleted.at < createdAt) return@collect
+                    state.value.items.refreshIfPaged()
+                    state.value.separateItems.values.forEach { it.refreshIfPaged() }
+                }
+            }
+        }
 
         fun deleteItem(
             item: BaseItem,

@@ -15,12 +15,14 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -280,5 +282,35 @@ class MediaManagementServiceTest {
             Assert.assertEquals(DeleteResult.LibraryRefused(LibraryDeleteError.UNSUPPORTED), result)
             coVerify(exactly = 0) { mockQueueService.deleteFromLibrary(any()) }
             coVerify(exactly = 0) { mockLibraryApi.deleteItem(any()) }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `leaving the page doesn't lose an Ourflix delete`() =
+        runTest {
+            mediaManagementService.libraryDelete = true
+            coEvery { mockQueueService.deleteFromLibrary(any()) } coAnswers {
+                delay(10_000)
+                QueueResult.Success(LibraryDeleteResponse())
+            }
+            val job = launch { mediaManagementService.deleteItem(movie) }
+            runCurrent()
+
+            job.cancel()
+            advanceUntilIdle()
+
+            Assert.assertEquals(listOf(movie.id), mediaManagementService.recentlyDeleted().map { it.item.id })
+        }
+
+    @Test
+    fun `a delete is recent only for a few minutes, an ID can come back`() =
+        runTest {
+            mediaManagementService.libraryDelete = true
+            coEvery { mockQueueService.deleteFromLibrary(any()) } returns QueueResult.Success(LibraryDeleteResponse())
+            mediaManagementService.deleteItem(movie)
+            val at = mediaManagementService.recentlyDeleted().single().at
+
+            Assert.assertEquals(1, mediaManagementService.recentlyDeleted(at + 299_000).size)
+            Assert.assertTrue(mediaManagementService.recentlyDeleted(at + 301_000).isEmpty())
         }
 }

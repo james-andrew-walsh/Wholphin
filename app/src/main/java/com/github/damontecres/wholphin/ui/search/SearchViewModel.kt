@@ -12,6 +12,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.updateSearchPreferences
+import com.github.damontecres.wholphin.services.DeletedItem
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.LiveTvService
@@ -23,6 +24,7 @@ import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.services.tvAccess
+import com.github.damontecres.wholphin.services.withoutDeleted
 import com.github.damontecres.wholphin.ui.ProgramItemFields
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.components.ContextMenuProvider
@@ -284,7 +286,7 @@ class SearchViewModel
                             compareBy<BaseItem> { SearchRelevance.score(it, query) },
                         )
                     Timber.v("Search finished for %s, %s results", type, sorted.size)
-                    _state.value.results[type] = SearchResult.Success(sorted)
+                    _state.value.results[type] = SearchResult.Success(sorted.withoutDeleted(mediaManagementService.recentlyDeleted()))
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
@@ -317,7 +319,8 @@ class SearchViewModel
                             compareBy<BaseItem> { SearchRelevance.score(it, query) },
                         )
                     Timber.v("searchCombined complete %s results", sorted.size)
-                    _state.update { it.copy(combinedResults = SearchResult.Success(sorted)) }
+                    val results = sorted.withoutDeleted(mediaManagementService.recentlyDeleted())
+                    _state.update { it.copy(combinedResults = SearchResult.Success(results)) }
                 } catch (ex: Exception) {
                     Timber.e(ex, "Exception in combined search")
                     _state.update { it.copy(combinedResults = SearchResult.Error(ex)) }
@@ -364,6 +367,16 @@ class SearchViewModel
 
         init {
             addCloseable(voiceInputManager)
+            // A delete from any page leaves the results
+            viewModelScope.launchDefault {
+                mediaManagementService.deletedItemFlow.collect { deleted ->
+                    val results = state.value.results
+                    results.keys.toList().forEach { type ->
+                        results[type]?.let { results[type] = it.withoutDeleted(deleted) }
+                    }
+                    _state.update { it.copy(combinedResults = it.combinedResults.withoutDeleted(deleted)) }
+                }
+            }
         }
 
         override fun navigateTo(destination: Destination) {
@@ -379,11 +392,8 @@ class SearchViewModel
             index: Int,
             item: BaseItem,
         ) {
-            deleteItem(context, mediaManagementService, item) {
-                viewModelScope.launchDefault {
-                    refreshItem(item.id)
-                }
-            }
+            // The results drop it when the delete is sent on deletedItemFlow, see init
+            deleteItem(context, mediaManagementService, item)
         }
 
         private suspend fun refreshItem(itemId: UUID) {
@@ -580,6 +590,12 @@ class SearchViewModel
             private const val INCLUDE_DISCOVER_KEY = "searchIncludeDiscover"
         }
     }
+
+/**
+ * The results without what [deleted] removed
+ */
+internal fun SearchResult.withoutDeleted(deleted: DeletedItem): SearchResult =
+    if (this is SearchResult.Success) copy(items = items.withoutDeleted(listOf(deleted))) else this
 
 sealed interface SearchResult {
     data object NoQuery : SearchResult
