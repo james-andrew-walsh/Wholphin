@@ -71,6 +71,7 @@ class TvBrowseViewModelTest {
             seerrService = seerrService,
             navigationManager = mockk(relaxed = true),
             backdropService = mockk(relaxed = true),
+            trailerLauncher = mockk(relaxed = true),
         )
 
     private fun requestsFor(

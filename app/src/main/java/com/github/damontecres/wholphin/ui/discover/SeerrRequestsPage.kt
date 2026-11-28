@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import android.content.Context
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,7 @@ import com.github.damontecres.wholphin.api.seerr.model.MediaRequest
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
@@ -57,6 +60,7 @@ class SeerrRequestsViewModel
         private val seerrService: SeerrService,
         val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
+        private val trailerLauncher: DiscoverTrailerLauncher,
     ) : ViewModel() {
         val state = MutableStateFlow(SeerrRequestsState.EMPTY)
 
@@ -119,6 +123,11 @@ class SeerrRequestsViewModel
                 }.launchIn(viewModelScope)
         }
 
+        fun playTrailer(
+            context: Context,
+            item: DiscoverItem,
+        ) = trailerLauncher.play(viewModelScope, context, item)
+
         fun updateBackdrop(item: DiscoverItem?) {
             viewModelScope.launchIO {
                 if (item != null) {
@@ -153,6 +162,7 @@ fun SeerrRequestsPage(
     viewModel: SeerrRequestsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState(SeerrRequestsState.EMPTY)
+    val context = LocalContext.current
     val columns = 6
 
     when (val state = state.requests) {
@@ -197,7 +207,8 @@ fun SeerrRequestsPage(
                         onClickItem = { index: Int, item: RequestGridItem ->
                             viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(item.item))
                         },
-                        onLongClickItem = { index: Int, item: RequestGridItem ->
+                        onLongClickItem = { _: Int, item: RequestGridItem ->
+                            viewModel.playTrailer(context, item.item)
                         },
                         onClickPlay = { _, item ->
                         },

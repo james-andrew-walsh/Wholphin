@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -37,6 +38,7 @@ import com.github.damontecres.wholphin.data.model.QuickDetailsData
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.components.Genre
@@ -75,6 +77,7 @@ class SeerrDiscoverViewModel
         private val seerrService: SeerrService,
         val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
+        private val trailerLauncher: DiscoverTrailerLauncher,
     ) : ViewModel() {
         val state = MutableStateFlow<DiscoverState>(DiscoverState())
         val rating = MutableStateFlow<Map<Int, DiscoverRating>>(mapOf())
@@ -233,6 +236,11 @@ class SeerrDiscoverViewModel
             }
         }
 
+        fun playTrailer(
+            context: Context,
+            item: DiscoverItem,
+        ) = trailerLauncher.play(viewModelScope, context, item)
+
         fun updateBackdrop(item: DiscoverFocusedItem?) {
             viewModelScope.launchIO {
                 if (item != null) {
@@ -342,6 +350,7 @@ fun SeerrDiscoverPage(
 ) {
     val state by viewModel.state.collectAsState()
     val ratingMap by viewModel.rating.collectAsState()
+    val context = LocalContext.current
 
     val focusRequesters = remember { List(LAST_ROW + 1) { FocusRequester() } }
     var position by rememberPosition(0, -1)
@@ -475,7 +484,10 @@ fun SeerrDiscoverPage(
                         position = RowColumn(rowIndex, index)
                         viewModel.navigationManager.navigateTo(item.destination)
                     },
-                    onLongClickItem = { index, item -> },
+                    onLongClickItem = { index, item ->
+                        position = RowColumn(rowIndex, index)
+                        viewModel.playTrailer(context, item)
+                    },
                     onCardFocus = { index ->
                         position = RowColumn(rowIndex, index)
                         positionCallback.invoke(position)

@@ -1,14 +1,17 @@
 package com.github.damontecres.wholphin.ui.detail.discover
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.launchIO
@@ -30,6 +33,7 @@ class DiscoverCollectionViewModel
         val navigationManager: NavigationManager,
         private val seerrService: SeerrService,
         private val backdropService: BackdropService,
+        private val trailerLauncher: DiscoverTrailerLauncher,
         @Assisted val collectionId: Int,
     ) : ViewModel() {
         @AssistedFactory
@@ -54,6 +58,11 @@ class DiscoverCollectionViewModel
                 parts.update { result }
             }
         }
+
+        fun playTrailer(
+            context: Context,
+            item: DiscoverItem,
+        ) = trailerLauncher.play(viewModelScope, context, item)
     }
 
 /**
@@ -69,11 +78,13 @@ fun DiscoverCollectionPage(
         ),
 ) {
     val parts by viewModel.parts.collectAsState()
+    val context = LocalContext.current
     DiscoverItemGridPage(
         title = destination.name,
         items = parts,
         startIndex = 0,
         onClickItem = { viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(it)) },
+        onLongClickItem = { viewModel.playTrailer(context, it) },
         modifier = modifier,
     )
 }

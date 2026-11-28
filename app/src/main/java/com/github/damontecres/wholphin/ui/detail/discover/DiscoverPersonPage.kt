@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.detail.discover
 
+import android.content.Context
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
@@ -48,6 +51,7 @@ class DiscoverPersonViewModel
         val serverRepository: ServerRepository,
         val seerrService: SeerrService,
         private val backdropService: BackdropService,
+        private val trailerLauncher: DiscoverTrailerLauncher,
         @Assisted val item: DiscoverItem,
         @Assisted val directedOnly: Boolean,
     ) : ViewModel() {
@@ -71,6 +75,11 @@ class DiscoverPersonViewModel
                 }
             }
         }
+
+        fun playTrailer(
+            context: Context,
+            item: DiscoverItem,
+        ) = trailerLauncher.play(viewModelScope, context, item)
     }
 
 @Composable
@@ -85,6 +94,7 @@ fun DiscoverPersonPage(
         ),
 ) {
     val credits by viewModel.credits.collectAsState()
+    val context = LocalContext.current
     DiscoverItemGridPage(
         title =
             if (directedOnly && person.title != null) {
@@ -95,6 +105,7 @@ fun DiscoverPersonPage(
         items = credits,
         startIndex = startIndex,
         onClickItem = { viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(it)) },
+        onLongClickItem = { viewModel.playTrailer(context, it) },
         modifier = modifier,
     )
 }
@@ -109,6 +120,7 @@ fun DiscoverItemGridPage(
     items: DataLoadingState<List<DiscoverItem>>,
     startIndex: Int,
     onClickItem: (DiscoverItem) -> Unit,
+    onLongClickItem: (DiscoverItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (val state = items) {
@@ -149,7 +161,7 @@ fun DiscoverItemGridPage(
                     CardGrid(
                         pager = state.data,
                         onClickItem = { _: Int, item: DiscoverItem -> onClickItem.invoke(item) },
-                        onLongClickItem = { _: Int, _: DiscoverItem -> },
+                        onLongClickItem = { _: Int, item: DiscoverItem -> onLongClickItem.invoke(item) },
                         onClickPlay = { _, _ -> },
                         initialPosition = startIndex,
                         letterPosition = { _: Char -> 0 },

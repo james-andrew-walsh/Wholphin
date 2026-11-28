@@ -77,6 +77,7 @@ class DiscoverSearchViewModelTest {
                     seerrService = seerrService,
                     voiceInputManager = mockk(relaxed = true),
                     userPreferencesService = mockk(relaxed = true),
+                    trailerLauncher = mockk(relaxed = true),
                 )
 
             viewModel.search("query")
