@@ -23,9 +23,13 @@ import kotlin.time.Duration.Companion.seconds
 // security config allows the same as for Seerr
 private const val STATUS_PORT = 8097
 
-// 10/8, 172.16/12, 192.168/16 and link-local 169.254/16
+// 10/8, 172.16/12, 192.168/16, link-local 169.254/16, and 100.64/10, the shared address space
+// that Tailscale gives each device on a tailnet. Tailscale encrypts the traffic between devices, so
+// a Seerr server at a tailnet address is as private as one on the LAN
 private val LAN_IPV4 =
-    Regex("""(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168|169\.254)(\.\d{1,3}){2}""")
+    Regex(
+        """(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168|169\.254|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(\.\d{1,3}){2}""",
+    )
 
 // Unique local fc00::/7 and link-local fe80::/10, as OkHttp writes a host
 private val LAN_IPV6 = Regex("""(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):.*""")
