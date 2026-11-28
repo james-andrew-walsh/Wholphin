@@ -3,6 +3,10 @@ package com.github.damontecres.wholphin.services
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.AutoCancel
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.data.model.LibraryDeleteResponse
+import com.github.damontecres.wholphin.data.model.LibraryDeleted
+import com.github.damontecres.wholphin.data.model.LibraryStats
+import com.github.damontecres.wholphin.data.model.MovieStats
 import com.github.damontecres.wholphin.data.model.QueueNotices
 import com.github.damontecres.wholphin.data.model.QueueRemovals
 import com.github.damontecres.wholphin.data.model.QueueRemoveResponse
@@ -35,6 +39,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.util.UUID
 
 // Everything the contract can send and some it doesn't, with made up values
 private val QUEUE_RESPONSE =
@@ -315,6 +320,63 @@ class QueueResponseTest {
     }
 
     @Test
+    fun `the queue service is found beside a Seerr server at a tailnet address`() {
+        assertEquals("http://100.101.102.103:8098/v1/stats", queueServiceUrl("http://100.101.102.103:5055", "v1/stats").toString())
+    }
+
+    @Test
+    fun `reads what a delete removed`() {
+        val result =
+            parseQueueResponse<LibraryDeleteResponse>(
+                200,
+                """
+                {"deleted": {"type": "Movie", "name": "Made Up Movie", "files": 1, "bytes": 1500000000,
+                 "historyCleared": 3, "extra": 1},
+                 "steps": [{"step": "history", "ok": true}, {"step": "files", "ok": true}, "anything"]}
+                """.trimIndent(),
+            )
+
+        val response = (result as QueueResult.Success).value
+        assertEquals(LibraryDeleted("Movie", "Made Up Movie", 1, 1_500_000_000, 3), response.deleted)
+        assertEquals(3, response.steps.size)
+    }
+
+    @Test
+    fun `a delete's errors keep the service's code`() {
+        listOf(
+            400 to "bad_request",
+            401 to "unauthorized",
+            403 to "not_allowed",
+            404 to "not_found",
+            409 to "unsupported",
+            409 to "mismatch",
+            409 to "busy",
+            502 to "partial",
+            503 to "not_configured",
+        ).forEach { (code, error) ->
+            assertEquals(
+                error,
+                QueueResult.Failure(error),
+                parseQueueResponse<LibraryDeleteResponse>(code, """{"error":"$error","steps":[]}"""),
+            )
+        }
+        assertEquals(QueueResult.Failure(), parseQueueResponse<LibraryDeleteResponse>(502, "<html>Bad gateway</html>"))
+    }
+
+    @Test
+    fun `a delete waits longer than the other calls`() {
+        val client = lanServiceClient(OkHttpClient())
+        val deleteClient = libraryDeleteClient(client)
+
+        assertEquals(8_000, client.callTimeoutMillis)
+        assertEquals(60_000, deleteClient.callTimeoutMillis)
+        assertEquals(60_000, deleteClient.readTimeoutMillis)
+        // Still the service's client otherwise, a redirect would carry the token along
+        assertFalse(deleteClient.followRedirects)
+        assertEquals(3_000, deleteClient.connectTimeoutMillis)
+    }
+
+    @Test
     fun `the queue service only gets the token where the status service would`() {
         assertNull(queueServiceUrl(null, "v1/queue"))
         assertNull(queueServiceUrl("https://seerr.lan:5055", "v1/queue"))
@@ -431,6 +493,100 @@ class QueueServiceTest {
                 listOf("http://seerr.local:8098/v1/notices", "http://seerr.local:8098/v1/unavailable"),
                 requests.map { it.url.toString() },
             )
+        }
+
+    @Test
+    fun `deletes an item from the library by its Jellyfin ID`() =
+        runTest(testDispatcher) {
+            val itemId = UUID.fromString("4f9a3c1e-2b7d-4e8a-9c6f-1d2e3f4a5b6c")
+            body = """{"deleted": {"type": "Series", "name": "Show", "files": 40, "bytes": 9, "historyCleared": 2}, "steps": []}"""
+
+            val result = service.deleteFromLibrary(itemId)
+
+            assertEquals(LibraryDeleted("Series", "Show", 40, 9, 2), (result as QueueResult.Success).value.deleted)
+            val request = requests.single()
+            assertEquals("POST", request.method)
+            assertEquals("http://seerr.local:8098/v1/library/delete", request.url.toString())
+            assertEquals("made-up-token", request.header("X-Emby-Token"))
+            assertEquals("""{"itemId":"4f9a3c1e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"}""", bodies.single())
+            assertTrue(request.body?.contentType().toString().startsWith("application/json"))
+        }
+
+    @Test
+    fun `a refused delete is each of the contract's errors`() =
+        runTest(testDispatcher) {
+            mapOf(
+                "bad_request" to LibraryDeleteError.BAD_REQUEST,
+                "unauthorized" to LibraryDeleteError.UNAUTHORIZED,
+                "not_allowed" to LibraryDeleteError.NOT_ALLOWED,
+                "not_found" to LibraryDeleteError.NOT_FOUND,
+                "unsupported" to LibraryDeleteError.UNSUPPORTED,
+                "mismatch" to LibraryDeleteError.MISMATCH,
+                "busy" to LibraryDeleteError.BUSY,
+                "partial" to LibraryDeleteError.PARTIAL,
+                "not_configured" to LibraryDeleteError.NOT_CONFIGURED,
+            ).forEach { (error, expected) ->
+                code = if (error == "partial") 502 else 409
+                body = """{"error": "$error"}"""
+
+                val result = service.deleteFromLibrary(UUID.randomUUID())
+
+                assertEquals(error, QueueResult.Failure(error), result)
+                assertEquals(error, expected, LibraryDeleteError.from((result as QueueResult.Failure).error))
+            }
+        }
+
+    @Test
+    fun `a delete with no answer says so`() =
+        runTest(testDispatcher) {
+            failure = IOException("Made up timeout")
+
+            val result = service.deleteFromLibrary(UUID.randomUUID())
+
+            assertEquals(QueueResult.Failure(), result)
+            assertEquals(LibraryDeleteError.NO_ANSWER, LibraryDeleteError.from((result as QueueResult.Failure).error))
+        }
+
+    @Test
+    fun `gets the stats, which show the library is there`() =
+        runTest(testDispatcher) {
+            body = """{"movies": {"count": 2, "bytes": 5}, "shows": null, "disk": null, "updated": "2026-11-28T22:00:00Z"}"""
+            assertFalse(service.libraryAvailable.value)
+
+            val result = service.stats()
+
+            assertEquals(
+                QueueResult.Success(LibraryStats(movies = MovieStats(2, 5), updated = "2026-11-28T22:00:00Z")),
+                result,
+            )
+            assertEquals("http://seerr.local:8098/v1/stats", requests.single().url.toString())
+            assertEquals("GET", requests.single().method)
+            assertTrue(service.libraryAvailable.value)
+        }
+
+    @Test
+    fun `the library is there only while the stats answer`() =
+        runTest(testDispatcher) {
+            body = "{}"
+            service.checkLibrary()
+            assertTrue(service.libraryAvailable.value)
+
+            // An older service without the endpoint
+            code = 404
+            body = "404 page not found"
+            service.checkLibrary()
+            assertFalse(service.libraryAvailable.value)
+
+            code = 503
+            body = """{"error": "not_configured"}"""
+            service.checkLibrary()
+            assertFalse(service.libraryAvailable.value)
+
+            code = 200
+            body = "{}"
+            failure = IOException("Made up")
+            service.checkLibrary()
+            assertFalse(service.libraryAvailable.value)
         }
 
     @Test

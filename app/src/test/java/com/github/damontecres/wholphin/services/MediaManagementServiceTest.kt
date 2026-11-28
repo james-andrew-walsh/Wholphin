@@ -3,6 +3,8 @@ package com.github.damontecres.wholphin.services
 import android.content.Context
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.LibraryDeleteResponse
+import com.github.damontecres.wholphin.data.model.LibraryDeleted
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.InterfacePreferences
@@ -13,11 +15,14 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.jellyfin.sdk.api.client.ApiClient
@@ -40,11 +45,13 @@ class MediaManagementServiceTest {
     private val mockApiClient = mockk<ApiClient>()
     private val mockServerRepository = mockk<ServerRepository>()
     private val mockUserPreferencesService = mockk<UserPreferencesService>()
+    private val mockQueueService = mockk<QueueService>()
+    private val libraryAvailable = MutableStateFlow(true)
 
     private val mockLibraryApi = mockk<LibraryApi>()
 
     private val mediaManagementService =
-        MediaManagementService(mockContext, mockApiClient, mockServerRepository, mockUserPreferencesService)
+        MediaManagementService(mockContext, mockApiClient, mockServerRepository, mockUserPreferencesService, mockQueueService)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Before
@@ -52,6 +59,9 @@ class MediaManagementServiceTest {
         Dispatchers.setMain(testDispatcher)
 
         every { mockApiClient.libraryApi } returns mockLibraryApi
+        every { mockQueueService.libraryAvailable } returns libraryAvailable
+        // Upstream's Jellyfin delete, whichever flavor runs the tests, the Ourflix tests turn it on
+        mediaManagementService.libraryDelete = false
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -180,5 +190,95 @@ class MediaManagementServiceTest {
             Assert.assertTrue(result is DeleteResult.Error)
             coVerify(exactly = 1) { mockLibraryApi.deleteItem(movie.id) }
             Assert.assertEquals(0, deletedItems.size)
+        }
+
+    private fun item(
+        type: BaseItemKind,
+        canDelete: Boolean = false,
+    ) = BaseItem(BaseItemDto(id = UUID.randomUUID(), type = type, canDelete = canDelete))
+
+    @Test
+    fun `Ourflix Delete needs only the queue service and a movie, show, season or episode`() {
+        mediaManagementService.libraryDelete = true
+
+        listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.SEASON, BaseItemKind.EPISODE).forEach {
+            // Neither the app's Manage Media setting nor Jellyfin's permission matters
+            Assert.assertTrue(it.name, mediaManagementService.canDelete(item(it, canDelete = false), prefsDisabled))
+        }
+        listOf(BaseItemKind.RECORDING, BaseItemKind.AUDIO, BaseItemKind.BOX_SET, BaseItemKind.PLAYLIST).forEach {
+            Assert.assertFalse(it.name, mediaManagementService.canDelete(item(it, canDelete = true), prefsEnabled))
+        }
+
+        libraryAvailable.value = false
+        Assert.assertFalse(mediaManagementService.canDelete(movie, prefsEnabled))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `Ourflix Delete shows and hides with the queue service`() =
+        runTest {
+            mediaManagementService.libraryDelete = true
+            val seen = mutableListOf<Boolean>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                mediaManagementService.collectCanDelete(flowOf(movieCannotDelete)) { seen.add(it) }
+            }
+            runCurrent()
+            libraryAvailable.value = false
+            runCurrent()
+            libraryAvailable.value = true
+            runCurrent()
+
+            Assert.assertEquals(listOf(true, false, true), seen)
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `Ourflix Delete goes through the queue service, never Jellyfin`() =
+        runTest {
+            mediaManagementService.libraryDelete = true
+            coEvery { mockQueueService.deleteFromLibrary(movie.id) } returns
+                QueueResult.Success(LibraryDeleteResponse(LibraryDeleted("Movie", "Made Up", 1, 2, 3)))
+
+            val deletedItems = mutableListOf<DeletedItem>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                mediaManagementService.deletedItemFlow.toList(deletedItems)
+            }
+            val result = mediaManagementService.deleteItem(movie)
+
+            Assert.assertEquals(DeleteResult.Success, result)
+            coVerify(exactly = 1) { mockQueueService.deleteFromLibrary(movie.id) }
+            coVerify(exactly = 0) { mockLibraryApi.deleteItem(any()) }
+            Assert.assertEquals(listOf(movie.id), deletedItems.map { it.item.id })
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a refused Ourflix delete says why and leaves the item`() =
+        runTest {
+            mediaManagementService.libraryDelete = true
+            coEvery { mockQueueService.deleteFromLibrary(any()) } returns QueueResult.Failure("mismatch")
+
+            val deletedItems = mutableListOf<DeletedItem>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                mediaManagementService.deletedItemFlow.toList(deletedItems)
+            }
+            val result = mediaManagementService.deleteItem(movie)
+
+            Assert.assertEquals(DeleteResult.LibraryRefused(LibraryDeleteError.MISMATCH), result)
+            coVerify(exactly = 0) { mockLibraryApi.deleteItem(any()) }
+            Assert.assertTrue(deletedItems.isEmpty())
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an Ourflix delete of another type isn't sent`() =
+        runTest {
+            mediaManagementService.libraryDelete = true
+
+            val result = mediaManagementService.deleteItem(recording)
+
+            Assert.assertEquals(DeleteResult.LibraryRefused(LibraryDeleteError.UNSUPPORTED), result)
+            coVerify(exactly = 0) { mockQueueService.deleteFromLibrary(any()) }
+            coVerify(exactly = 0) { mockLibraryApi.deleteItem(any()) }
         }
 }

@@ -45,6 +45,7 @@ import com.github.damontecres.wholphin.services.IntentService
 import com.github.damontecres.wholphin.services.LatestNextUpSchedulerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlaybackLifecycleObserver
+import com.github.damontecres.wholphin.services.QueueService
 import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ServerEventListener
@@ -158,6 +159,9 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var unavailableTitles: UnavailableTitles
 
+    @Inject
+    lateinit var queueService: QueueService
+
     private var signInAuto = true
     private var playerBackend: PlayerBackend? = null
 
@@ -239,6 +243,13 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 unavailableTitles.keepFresh()
+            }
+        }
+
+        // Whether the queue service can delete from the library and show Stats
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                queueService.keepLibraryChecked()
             }
         }
 

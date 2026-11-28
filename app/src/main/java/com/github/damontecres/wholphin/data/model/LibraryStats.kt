@@ -1,0 +1,150 @@
+package com.github.damontecres.wholphin.data.model
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
+
+// What the queue service sends for a delete from the library and for the Stats page. A part that the
+// service couldn't read is null, and so is any number it didn't have, so the page shows what it can.
+
+private const val BYTES_PER_GB = 1024.0 * 1024.0 * 1024.0
+private const val GB_PER_TB = 1024.0
+private const val JUST_NOW_SECONDS = 90L
+
+/**
+ * What a delete removed
+ *
+ * @param files how many files went
+ * @param historyCleared how many users' watch history was cleared
+ */
+@Serializable
+data class LibraryDeleted(
+    val type: String? = null,
+    val name: String? = null,
+    val files: Int = 0,
+    val bytes: Long = 0,
+    val historyCleared: Int = 0,
+)
+
+/**
+ * The response to a delete, the steps are only for the record
+ */
+@Serializable
+data class LibraryDeleteResponse(
+    val deleted: LibraryDeleted = LibraryDeleted(),
+    val steps: List<JsonElement> = emptyList(),
+)
+
+@Serializable
+data class MovieStats(
+    val count: Int? = null,
+    val bytes: Long? = null,
+)
+
+@Serializable
+data class ShowStats(
+    val count: Int? = null,
+    val episodes: Int? = null,
+    val bytes: Long? = null,
+)
+
+@Serializable
+data class DiskStats(
+    val freeBytes: Long? = null,
+    val totalBytes: Long? = null,
+)
+
+/**
+ * @param updated when the service read the numbers, ISO 8601
+ */
+@Serializable
+data class LibraryStats(
+    val movies: MovieStats? = null,
+    val shows: ShowStats? = null,
+    val disk: DiskStats? = null,
+    val updated: String? = null,
+)
+
+/**
+ * The shares of the disk for the bar, each from 0 to 1, in the order movies, TV, everything else,
+ * free. Null without a total, or with numbers that can't be right.
+ */
+data class DiskShares(
+    val movies: Float,
+    val shows: Float,
+    val other: Float,
+    val free: Float,
+)
+
+fun LibraryStats.diskShares(): DiskShares? {
+    val total = disk?.totalBytes?.takeIf { it > 0 } ?: return null
+    val free = disk.freeBytes?.takeIf { it in 0..total } ?: return null
+    val movieBytes = movies?.bytes?.coerceAtLeast(0) ?: 0
+    val showBytes = shows?.bytes?.coerceAtLeast(0) ?: 0
+    val used = total - free
+    // Sizes are added up from Radarr and Sonarr, which can disagree a little with the disk
+    val scale = if (movieBytes + showBytes > used && used > 0) used.toDouble() / (movieBytes + showBytes) else 1.0
+    val movieShare = (movieBytes * scale / total).toFloat()
+    val showShare = (showBytes * scale / total).toFloat()
+    val freeShare = free.toFloat() / total
+    val otherShare = (1f - movieShare - showShare - freeShare).coerceAtLeast(0f)
+    return DiskShares(movieShare, showShare, otherShare, freeShare)
+}
+
+/**
+ * A size in GB, or in TB from 1 TB, with one decimal. Binary units, as Radarr, Sonarr and the NAS
+ * show them.
+ *
+ * @return null for a size that is missing or can't be right
+ */
+fun formatLibrarySize(
+    bytes: Long?,
+    locale: Locale = Locale.getDefault(),
+): String? {
+    if (bytes == null || bytes < 0) return null
+    val gb = bytes / BYTES_PER_GB
+    return if (gb >= GB_PER_TB) {
+        String.format(locale, "%.1f TB", gb / GB_PER_TB)
+    } else {
+        String.format(locale, "%.1f GB", gb)
+    }
+}
+
+/**
+ * When the stats were read, for "Updated ..."
+ */
+sealed interface StatsUpdated {
+    data object JustNow : StatsUpdated
+
+    /**
+     * @param text the time, with the date if it wasn't today
+     */
+    data class At(
+        val text: String,
+    ) : StatsUpdated
+}
+
+/**
+ * @return null if the service didn't say when, or said something unreadable
+ */
+fun statsUpdated(
+    updated: String?,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): StatsUpdated? {
+    val at =
+        try {
+            updated?.let(Instant::parse)
+        } catch (_: DateTimeParseException) {
+            null
+        } ?: return null
+    if (now.epochSecond - at.epochSecond < JUST_NOW_SECONDS) return StatsUpdated.JustNow
+    val sameDay = at.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()
+    val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
+    return StatsUpdated.At(DateTimeFormatter.ofPattern(pattern, locale).withZone(zone).format(at))
+}

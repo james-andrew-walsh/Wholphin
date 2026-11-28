@@ -1,8 +1,11 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.damontecres.wholphin.BuildConfig
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -24,6 +28,9 @@ import javax.inject.Singleton
 
 /**
  * Service to manage media such as deletions
+ *
+ * In Ourflix ([BuildConfig.LIBRARY_DELETE_ENABLED]) a delete goes through the queue service instead
+ * of Jellyfin, which removes the title for everyone, see [canDeleteFromLibrary].
  */
 @Singleton
 class MediaManagementService
@@ -33,7 +40,13 @@ class MediaManagementService
         private val api: ApiClient,
         private val serverRepository: ServerRepository,
         private val userPreferencesService: UserPreferencesService,
+        private val queueService: QueueService,
     ) {
+        /**
+         * Whether deletes go through the queue service, settable for tests of either way
+         */
+        internal var libraryDelete: Boolean = BuildConfig.LIBRARY_DELETE_ENABLED
+
         private val _deletedItemFlow =
             MutableSharedFlow<DeletedItem>(
                 replay = 1,
@@ -59,6 +72,7 @@ class MediaManagementService
             appPreferences: AppPreferences,
         ): Boolean {
             Timber.v("canDelete %s: %s", item.id, item.canDelete)
+            if (libraryDelete) return canDeleteFromLibrary(item.type, queueService.libraryAvailable.value)
             val enabled = appPreferences.interfacePreferences.enableMediaManagement
             return enabled &&
                 item.canDelete &&
@@ -75,6 +89,12 @@ class MediaManagementService
             itemFlow: Flow<BaseItem?>,
             update: (Boolean) -> Unit,
         ) {
+            if (libraryDelete) {
+                combine(itemFlow, queueService.libraryAvailable) { item, available ->
+                    item?.let { canDeleteFromLibrary(it.type, available) } ?: false
+                }.collectLatest(update)
+                return
+            }
             itemFlow.combinePair(userPreferencesService.flow).collectLatest { (item, prefs) ->
                 val canDelete = item?.let { canDelete(item, prefs.appPreferences) } ?: false
                 update.invoke(canDelete)
@@ -87,6 +107,7 @@ class MediaManagementService
          * This item will be sent through [deletedItemFlow] for other services or view models to react.
          */
         suspend fun deleteItem(item: BaseItem): DeleteResult {
+            if (libraryDelete) return deleteFromLibrary(item)
             try {
                 Timber.i("Deleting %s", item.id)
                 api.libraryApi.deleteItem(item.id)
@@ -95,6 +116,28 @@ class MediaManagementService
             } catch (ex: Exception) {
                 Timber.e(ex, "Error deleting %s", item.id)
                 return DeleteResult.Error(ex)
+            }
+        }
+
+        /**
+         * Delete through the queue service, never Jellyfin's own delete, which would leave the files
+         * to Radarr or Sonarr and the requests in Seerr
+         */
+        private suspend fun deleteFromLibrary(item: BaseItem): DeleteResult {
+            if (item.type !in libraryDeleteTypes) {
+                return DeleteResult.LibraryRefused(LibraryDeleteError.UNSUPPORTED)
+            }
+            return when (val result = queueService.deleteFromLibrary(item.id)) {
+                is QueueResult.Success -> {
+                    _deletedItemFlow.emit(DeletedItem(item))
+                    DeleteResult.Success
+                }
+
+                is QueueResult.Failure -> {
+                    val error = LibraryDeleteError.from(result.error)
+                    Timber.w("Library delete of %s refused: %s", item.id, error)
+                    DeleteResult.LibraryRefused(error)
+                }
             }
         }
     }
@@ -109,6 +152,13 @@ sealed interface DeleteResult {
     data class Error(
         val ex: Exception,
     ) : DeleteResult
+
+    /**
+     * The queue service didn't delete it
+     */
+    data class LibraryRefused(
+        val error: LibraryDeleteError,
+    ) : DeleteResult
 }
 
 /**
@@ -120,6 +170,12 @@ fun ViewModel.deleteItem(
     item: BaseItem,
     onSuccess: () -> Unit = {},
 ) = viewModelScope.launchIO {
+    val title = item.deleteTitle()
+    val library = mediaManagementService.libraryDelete
+    if (library) {
+        // A delete can take a while, so say that it started
+        showToast(context, context.getString(R.string.library_delete_started, title), Toast.LENGTH_SHORT)
+    }
     when (val r = mediaManagementService.deleteItem(item)) {
         is DeleteResult.Error -> {
             showToast(
@@ -128,8 +184,12 @@ fun ViewModel.deleteItem(
             )
         }
 
+        is DeleteResult.LibraryRefused -> {
+            showToast(context, context.getString(r.error.message))
+        }
+
         DeleteResult.Success -> {
-            showToast(context, "Deleted")
+            showToast(context, if (library) context.getString(R.string.library_deleted, title) else "Deleted")
             onSuccess.invoke()
         }
     }

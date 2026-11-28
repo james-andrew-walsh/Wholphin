@@ -1,6 +1,9 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.model.LibraryDeleteResponse
+import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.QueueAckResponse
 import com.github.damontecres.wholphin.data.model.QueueNotices
 import com.github.damontecres.wholphin.data.model.QueueRemovals
@@ -10,9 +13,14 @@ import com.github.damontecres.wholphin.data.model.UnavailableResponse
 import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.SerializationException
@@ -26,8 +34,11 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 // Beside the status service, with the same rules for where it can be
 private const val QUEUE_PORT = 8098
@@ -35,6 +46,14 @@ private const val QUEUE_PORT = 8098
 private const val HTTP_OK = 200
 private const val HTTP_NOT_FOUND = 404
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+// A delete resolves everything with Radarr, Sonarr, Seerr and Jellyfin before it acts, then acts in
+// each of them, which can take much longer than the other calls
+private val LIBRARY_DELETE_TIMEOUT = 60.seconds
+
+// How often to check that the library endpoints still answer, sooner after they didn't
+private val LIBRARY_CHECK_INTERVAL = 5.minutes
+private val LIBRARY_RECHECK_INTERVAL = 1.minutes
 
 /**
  * What came back from the queue service
@@ -99,10 +118,28 @@ internal fun parseAckResponse(
         }
     }
 
-internal fun removeRequestBody(key: String): RequestBody =
+internal fun removeRequestBody(key: String): RequestBody = jsonBody("key", key)
+
+internal fun libraryDeleteRequestBody(itemId: String): RequestBody = jsonBody("itemId", itemId)
+
+private fun jsonBody(
+    name: String,
+    value: String,
+): RequestBody =
     Json
-        .encodeToString(JsonObject.serializer(), JsonObject(mapOf("key" to JsonPrimitive(key))))
+        .encodeToString(JsonObject.serializer(), JsonObject(mapOf(name to JsonPrimitive(value))))
         .toRequestBody(JSON_MEDIA_TYPE)
+
+/**
+ * The client for a delete, which waits as long as the service takes
+ */
+internal fun libraryDeleteClient(client: OkHttpClient): OkHttpClient =
+    client
+        .newBuilder()
+        .readTimeout(LIBRARY_DELETE_TIMEOUT)
+        .writeTimeout(LIBRARY_DELETE_TIMEOUT)
+        .callTimeout(LIBRARY_DELETE_TIMEOUT)
+        .build()
 
 /**
  * Client for the queue service, which has every download of every user and can remove them
@@ -118,6 +155,7 @@ class QueueService
         private val serverRepository: ServerRepository,
     ) {
         private val client = lanServiceClient(okHttpClient)
+        private val deleteClient = libraryDeleteClient(client)
 
         private val _removals = MutableStateFlow(0)
 
@@ -126,6 +164,17 @@ class QueueService
          * are out of date
          */
         val removals: StateFlow<Int> = _removals
+
+        private val _libraryAvailable = MutableStateFlow(false)
+
+        /**
+         * Whether the service answered for the library, its Stats, at the last check. Delete and the
+         * Stats page only show while it does, so an older service without them hides both.
+         */
+        val libraryAvailable: StateFlow<Boolean> = _libraryAvailable
+
+        // The Seerr server and Jellyfin user that libraryAvailable is for
+        private var librarySource: Pair<String?, Any?>? = null
 
         suspend fun queue(): QueueResult<QueueStatus> =
             call("v1/queue", null) { code, body -> parseQueueResponse(code, body) }
@@ -161,11 +210,66 @@ class QueueService
             call("v1/removals", null) { code, body -> parseQueueResponse(code, body) }
 
         /**
+         * Delete a movie, series, season or episode for everyone: its files, downloads, requests and
+         * everyone's watch history. Can't be undone.
+         *
+         * @param itemId the Jellyfin item
+         */
+        suspend fun deleteFromLibrary(itemId: UUID): QueueResult<LibraryDeleteResponse> {
+            Timber.i("Deleting %s from the library", itemId)
+            return call("v1/library/delete", libraryDeleteRequestBody(itemId.toString()), deleteClient) { code, body ->
+                parseQueueResponse(code, body)
+            }
+        }
+
+        /**
+         * How big the library is and how much space is free
+         */
+        suspend fun stats(): QueueResult<LibraryStats> {
+            val result = call("v1/stats", null) { code, body -> parseQueueResponse<LibraryStats>(code, body) }
+            if (result is QueueResult.Success) _libraryAvailable.value = true
+            return result
+        }
+
+        /**
+         * Check whether the library endpoints answer, see [libraryAvailable]
+         */
+        suspend fun checkLibrary() {
+            _libraryAvailable.value = stats() is QueueResult.Success
+        }
+
+        /**
+         * Keep [libraryAvailable] current for as long as the caller stays active. Starts over for
+         * another Seerr server or user, but keeps the last answer when the app only comes back to
+         * the front, so Delete and Stats don't blink.
+         */
+        suspend fun keepLibraryChecked() {
+            if (!BuildConfig.LIBRARY_DELETE_ENABLED && !BuildConfig.STATS_PAGE_ENABLED) return
+            combine(
+                seerrServerRepository.currentServer.map { it?.url },
+                serverRepository.currentUserFlow.map { it?.id },
+            ) { url, userId -> url to userId }
+                .distinctUntilChanged()
+                .collectLatest { current ->
+                    if (current != librarySource) {
+                        librarySource = current
+                        _libraryAvailable.value = false
+                    }
+                    if (current.first == null || current.second == null) return@collectLatest
+                    while (true) {
+                        checkLibrary()
+                        delay(if (_libraryAvailable.value) LIBRARY_CHECK_INTERVAL else LIBRARY_RECHECK_INTERVAL)
+                    }
+                }
+        }
+
+        /**
          * @param post the body to POST, or null to GET
          */
         private suspend fun <T> call(
             path: String,
             post: RequestBody?,
+            client: OkHttpClient = this.client,
             parse: (Int, String) -> QueueResult<T>,
         ): QueueResult<T> {
             val token = serverRepository.currentUser?.accessToken ?: return QueueResult.Failure()
