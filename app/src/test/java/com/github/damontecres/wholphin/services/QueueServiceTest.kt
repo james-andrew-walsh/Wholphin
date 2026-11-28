@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.AutoCancel
 import com.github.damontecres.wholphin.data.model.JellyfinUser
@@ -23,7 +24,10 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -36,10 +40,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 // Everything the contract can send and some it doesn't, with made up values
 private val QUEUE_RESPONSE =
@@ -556,6 +563,57 @@ class QueueServiceTest {
             failure = IOException("Made up")
             service.deleteFromLibrary(UUID.randomUUID())
             assertEquals(2, service.libraryChanges.value)
+        }
+
+    @Test
+    fun `the storage is read at the start, when asked, after a delete and at intervals`() =
+        runTest(testDispatcher) {
+            assumeTrue(BuildConfig.STATS_PAGE_ENABLED)
+            every { user.id } returns UUID.randomUUID()
+            every { serverRepository.currentUserFlow } returns flowOf(user)
+
+            fun reads() = requests.count { it.url.encodedPath == "/v1/stats" }
+            body = """{"disk": {"freeBytes": 1, "totalBytes": 9}}"""
+            val job = launch { service.keepLibraryChecked() }
+            runCurrent()
+            assertEquals(1, reads())
+            assertEquals(1L, service.latestStats.value?.disk?.freeBytes)
+
+            // The drawer opened
+            body = """{"disk": {"freeBytes": 2, "totalBytes": 9}}"""
+            service.requestLibraryCheck()
+            runCurrent()
+            assertEquals(2, reads())
+            assertEquals(2L, service.latestStats.value?.disk?.freeBytes)
+
+            service.deleteFromLibrary(UUID.randomUUID())
+            runCurrent()
+            assertEquals(3, reads())
+
+            advanceTimeBy(5.minutes + 1.seconds)
+            runCurrent()
+            assertEquals(4, reads())
+            job.cancel()
+        }
+
+    @Test
+    fun `a refused delete doesn't read the storage again`() =
+        runTest(testDispatcher) {
+            assumeTrue(BuildConfig.STATS_PAGE_ENABLED)
+            every { user.id } returns UUID.randomUUID()
+            every { serverRepository.currentUserFlow } returns flowOf(user)
+            body = "{}"
+            val job = launch { service.keepLibraryChecked() }
+            runCurrent()
+
+            code = 409
+            body = """{"error": "busy"}"""
+            service.deleteFromLibrary(UUID.randomUUID())
+            runCurrent()
+
+            assertEquals(1, requests.count { it.url.encodedPath == "/v1/stats" })
+            assertTrue(service.libraryAvailable.value)
+            job.cancel()
         }
 
     @Test

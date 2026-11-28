@@ -96,8 +96,8 @@ fun LibraryStats.diskShares(): DiskShares? {
 }
 
 /**
- * A size in GB, or in TB from 1 TB, with one decimal. Binary units, as Radarr, Sonarr and the NAS
- * show them.
+ * A size in GB, or in TB from 1 TB, with two decimals so that a delete of a few GB visibly changes
+ * a size in TB. Binary units, as Radarr, Sonarr and the NAS show them.
  *
  * @return null for a size that is missing or can't be right
  */
@@ -108,9 +108,9 @@ fun formatLibrarySize(
     if (bytes == null || bytes < 0) return null
     val gb = bytes / BYTES_PER_GB
     return if (gb >= GB_PER_TB) {
-        String.format(locale, "%.1f TB", gb / GB_PER_TB)
+        String.format(locale, "%.2f TB", gb / GB_PER_TB)
     } else {
-        String.format(locale, "%.1f GB", gb)
+        String.format(locale, "%.2f GB", gb)
     }
 }
 

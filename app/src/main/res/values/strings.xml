@@ -697,6 +697,8 @@
     </plurals>
     <string name="stats_free_amount">%1$s free</string>
     <string name="stats_of_total">of %1$s</string>
+    <string name="stats_storage">%1$s free of %2$s</string>
+    <string name="stats_storage_unknown">Storage</string>
     <string name="stats_unknown">Not available</string>
     <string name="stats_updated_just_now">Updated just now</string>
     <string name="stats_updated_at">Updated %1$s</string>

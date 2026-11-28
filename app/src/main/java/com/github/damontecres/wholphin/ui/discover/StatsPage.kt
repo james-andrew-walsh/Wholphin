@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.model.DiskShares
 import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.StatsUpdated
 import com.github.damontecres.wholphin.data.model.diskShares
@@ -274,21 +276,24 @@ private fun StatsContent(
     }
 }
 
-private data class StatsColors(
+internal data class StatsColors(
     val movies: Color,
     val shows: Color,
     val other: Color,
     val free: Color,
 )
 
+/**
+ * @param neutral what the uncolored parts of the bar are shades of
+ */
 @Composable
-private fun statsColors() =
+internal fun statsColors(neutral: Color = MaterialTheme.colorScheme.onBackground) =
     StatsColors(
         movies = MaterialTheme.colorScheme.primary,
         shows = MaterialTheme.colorScheme.tertiary,
-        other = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        other = neutral.copy(alpha = 0.6f),
         // The empty part of the bar, dimmer than everything else on it
-        free = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f),
+        free = neutral.copy(alpha = 0.18f),
     )
 
 @Composable
@@ -344,31 +349,14 @@ private fun DiskBar(
 ) {
     val shares = stats.diskShares() ?: return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
+        DiskShareBar(
+            shares = shares,
+            colors = colors,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.free),
-        ) {
-            listOf(
-                shares.movies to colors.movies,
-                shares.shows to colors.shows,
-                shares.other to colors.other,
-                shares.free to colors.free,
-            ).forEach { (share, color) ->
-                // A weight must be positive, an empty share takes no room
-                if (share > 0f) {
-                    Box(
-                        Modifier
-                            .weight(share)
-                            .fillMaxSize()
-                            .background(color),
-                    )
-                }
-            }
-        }
+                    .height(28.dp),
+        )
         Row(
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -378,6 +366,35 @@ private fun DiskBar(
             LegendItem(stringResource(R.string.stats_tv), colors.shows)
             LegendItem(stringResource(R.string.stats_other), colors.other)
             LegendItem(stringResource(R.string.stats_free), colors.free)
+        }
+    }
+}
+
+/**
+ * The bar itself, also in the nav drawer
+ */
+@Composable
+internal fun DiskShareBar(
+    shares: DiskShares,
+    colors: StatsColors,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.clip(CircleShape)) {
+        listOf(
+            shares.movies to colors.movies,
+            shares.shows to colors.shows,
+            shares.other to colors.other,
+            shares.free to colors.free,
+        ).forEach { (share, color) ->
+            // A weight must be positive, an empty share takes no room
+            if (share > 0f) {
+                Box(
+                    Modifier
+                        .weight(share)
+                        .fillMaxHeight()
+                        .background(color),
+                )
+            }
         }
     }
 }

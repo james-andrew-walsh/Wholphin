@@ -70,15 +70,24 @@ class LibraryStatsTest {
     }
 
     @Test
-    fun `sizes are GB below a TB and TB from there, with one decimal`() {
-        assertEquals("0.0 GB", formatLibrarySize(0, Locale.US))
-        assertEquals("0.5 GB", formatLibrarySize(GB / 2, Locale.US))
-        assertEquals("1.0 GB", formatLibrarySize(GB, Locale.US))
-        assertEquals("412.3 GB", formatLibrarySize((412.3 * GB).toLong(), Locale.US))
-        assertEquals("1023.9 GB", formatLibrarySize(1023 * GB + 900 * 1024 * 1024, Locale.US))
-        assertEquals("1.0 TB", formatLibrarySize(TB, Locale.US))
-        assertEquals("14.6 TB", formatLibrarySize(16_000_000_000_000, Locale.US))
-        assertEquals("1,5 TB", formatLibrarySize(TB * 3 / 2, Locale.GERMANY))
+    fun `sizes are GB below a TB and TB from there, with two decimals`() {
+        assertEquals("0.00 GB", formatLibrarySize(0, Locale.US))
+        assertEquals("0.50 GB", formatLibrarySize(GB / 2, Locale.US))
+        assertEquals("1.00 GB", formatLibrarySize(GB, Locale.US))
+        assertEquals("747.38 GB", formatLibrarySize((747.38 * GB).toLong(), Locale.US))
+        assertEquals("1023.88 GB", formatLibrarySize(1023 * GB + 900 * 1024 * 1024, Locale.US))
+        assertEquals("1.00 TB", formatLibrarySize(TB, Locale.US))
+        assertEquals("3.51 TB", formatLibrarySize((3.51 * TB).toLong(), Locale.US))
+        assertEquals("14.55 TB", formatLibrarySize(16_000_000_000_000, Locale.US))
+        assertEquals("1,50 TB", formatLibrarySize(TB * 3 / 2, Locale.GERMANY))
+    }
+
+    @Test
+    fun `a delete of about 10 GB visibly changes the free space in TB`() {
+        val before = (3.51 * TB).toLong()
+
+        assertEquals("3.51 TB", formatLibrarySize(before, Locale.US))
+        assertEquals("3.52 TB", formatLibrarySize(before + 10 * GB, Locale.US))
     }
 
     @Test

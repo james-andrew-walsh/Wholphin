@@ -13,7 +13,7 @@ import com.github.damontecres.wholphin.data.model.UnavailableResponse
 import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -184,6 +185,17 @@ class QueueService
          */
         val libraryChanges: StateFlow<Int> = _libraryChanges
 
+        private val _latestStats = MutableStateFlow<LibraryStats?>(null)
+
+        /**
+         * The last stats the service sent, for the drawer's storage bar. Fetched again by the regular
+         * check, by [requestLibraryCheck] and after a delete.
+         */
+        val latestStats: StateFlow<LibraryStats?> = _latestStats
+
+        // Asks the regular check to run now, at most one waiting
+        private val libraryCheckRequests = Channel<Unit>(Channel.CONFLATED)
+
         // The Seerr server and Jellyfin user that libraryAvailable is for
         private var librarySource: Pair<String?, Any?>? = null
 
@@ -235,6 +247,8 @@ class QueueService
             // A delete that stopped partway may have removed files too
             if (result is QueueResult.Success || (result as? QueueResult.Failure)?.error == ERROR_PARTIAL) {
                 _libraryChanges.update { it + 1 }
+                // The drawer's storage bar, the service cleared its own cache
+                requestLibraryCheck()
             }
             return result
         }
@@ -244,7 +258,10 @@ class QueueService
          */
         suspend fun stats(): QueueResult<LibraryStats> {
             val result = call("v1/stats", null) { code, body -> parseQueueResponse<LibraryStats>(code, body) }
-            if (result is QueueResult.Success) _libraryAvailable.value = true
+            if (result is QueueResult.Success) {
+                _libraryAvailable.value = true
+                _latestStats.value = result.value
+            }
             return result
         }
 
@@ -253,6 +270,14 @@ class QueueService
          */
         suspend fun checkLibrary() {
             _libraryAvailable.value = stats() is QueueResult.Success
+        }
+
+        /**
+         * Check the library now rather than at the next regular check, say when the drawer opens.
+         * Does nothing unless [keepLibraryChecked] is running.
+         */
+        fun requestLibraryCheck() {
+            libraryCheckRequests.trySend(Unit)
         }
 
         /**
@@ -271,11 +296,13 @@ class QueueService
                     if (current != librarySource) {
                         librarySource = current
                         _libraryAvailable.value = false
+                        _latestStats.value = null
                     }
                     if (current.first == null || current.second == null) return@collectLatest
                     while (true) {
                         checkLibrary()
-                        delay(if (_libraryAvailable.value) LIBRARY_CHECK_INTERVAL else LIBRARY_RECHECK_INTERVAL)
+                        val interval = if (_libraryAvailable.value) LIBRARY_CHECK_INTERVAL else LIBRARY_RECHECK_INTERVAL
+                        withTimeoutOrNull(interval) { libraryCheckRequests.receive() }
                     }
                 }
         }
