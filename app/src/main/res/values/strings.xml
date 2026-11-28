@@ -677,6 +677,31 @@
     <string name="library_delete_error_not_configured">Delete isn\'t set up on the server</string>
     <string name="library_delete_error_unknown">Couldn\'t delete it</string>
     <string name="library_delete_error_no_answer">No answer from the server. Check the library before trying again</string>
+    <string name="stats_title">Stats</string>
+    <string name="stats_movies">Movies</string>
+    <string name="stats_shows">Shows</string>
+    <string name="stats_free">Free</string>
+    <string name="stats_tv">TV</string>
+    <string name="stats_other">Other</string>
+    <plurals name="stats_movie_count">
+        <item quantity="one">%1$s movie</item>
+        <item quantity="other">%1$s movies</item>
+    </plurals>
+    <plurals name="stats_show_count">
+        <item quantity="one">%1$s show</item>
+        <item quantity="other">%1$s shows</item>
+    </plurals>
+    <plurals name="stats_episode_count">
+        <item quantity="one">%1$s episode</item>
+        <item quantity="other">%1$s episodes</item>
+    </plurals>
+    <string name="stats_free_amount">%1$s free</string>
+    <string name="stats_of_total">of %1$s</string>
+    <string name="stats_unknown">Not available</string>
+    <string name="stats_updated_just_now">Updated just now</string>
+    <string name="stats_updated_at">Updated %1$s</string>
+    <string name="stats_load_error">Couldn\'t load the stats</string>
+    <string name="stats_refresh">Refresh</string>
     <string name="request_4k">Request in 4K</string>
     <string name="software_decoding_av1">AV1 software decoding</string>
     <string name="upgrade_mpv_toast">MPV is now the default player except for HDR.\nYou can change this in settings.</string>

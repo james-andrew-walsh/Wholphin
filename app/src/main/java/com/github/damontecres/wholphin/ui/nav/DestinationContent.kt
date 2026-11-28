@@ -48,6 +48,7 @@ import com.github.damontecres.wholphin.ui.discover.DiscoverRequestGrid
 import com.github.damontecres.wholphin.ui.discover.DownloadDetailPage
 import com.github.damontecres.wholphin.ui.discover.DownloadsPage
 import com.github.damontecres.wholphin.ui.discover.QueuePage
+import com.github.damontecres.wholphin.ui.discover.StatsPage
 import com.github.damontecres.wholphin.ui.discover.TriedPage
 import com.github.damontecres.wholphin.ui.main.HomePage
 import com.github.damontecres.wholphin.ui.main.settings.HomeSettingsPage
@@ -432,6 +433,11 @@ fun DestinationContent(
         Destination.Tried -> {
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             TriedPage(modifier = modifier)
+        }
+
+        Destination.Stats -> {
+            LaunchedEffect(Unit) { onClearBackdrop.invoke() }
+            StatsPage(modifier = modifier)
         }
 
         is Destination.DownloadDetail -> {

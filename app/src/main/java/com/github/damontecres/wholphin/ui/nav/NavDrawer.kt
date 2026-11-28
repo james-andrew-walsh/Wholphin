@@ -159,6 +159,13 @@ class NavDrawerViewModel
                     )
                 }
 
+                NavDrawerItem.Stats -> {
+                    setIndex(index)
+                    navigationManager.navigateToFromDrawer(
+                        Destination.Stats,
+                    )
+                }
+
                 is ServerNavDrawerItem -> {
                     setIndex(index)
                     navigationManager.navigateToFromDrawer(item.destination)
@@ -193,6 +200,7 @@ class NavDrawerViewModel
                             is NavDrawerItem.Downloads -> Destination.Downloads
                             is NavDrawerItem.Queue -> Destination.Queue
                             is NavDrawerItem.Tried -> Destination.Tried
+                            is NavDrawerItem.Stats -> Destination.Stats
                             else -> null
                         }
                     }
@@ -287,6 +295,13 @@ sealed interface NavDrawerItem {
             get() = "a_tried"
 
         override fun name(context: Context): String = context.getString(R.string.tried_title)
+    }
+
+    object Stats : NavDrawerItem {
+        override val id: String
+            get() = "a_stats"
+
+        override fun name(context: Context): String = context.getString(R.string.stats_title)
     }
 }
 
@@ -729,6 +744,10 @@ fun NavigationDrawerScope.NavItem(
 
                 NavDrawerItem.Tried -> {
                     R.string.fa_circle_xmark
+                }
+
+                NavDrawerItem.Stats -> {
+                    R.string.fa_chart_pie
                 }
 
                 is ServerNavDrawerItem -> {

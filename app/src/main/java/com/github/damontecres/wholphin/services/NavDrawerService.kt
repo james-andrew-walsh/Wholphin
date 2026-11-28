@@ -53,6 +53,7 @@ class NavDrawerService
         private val serverPreferencesDao: ServerPreferencesDao,
         private val seerrServerRepository: SeerrServerRepository,
         private val musicService: MusicService,
+        private val queueService: QueueService,
     ) {
         private val _state = MutableStateFlow(NavDrawerItemState())
         val state: StateFlow<NavDrawerItemState> = _state
@@ -63,7 +64,9 @@ class NavDrawerService
                 serverRepository.currentUserFlow,
                 serverRepository.currentUserDtoFlow,
                 seerrServerRepository.active,
-            ) { user, userDto, discoverActive ->
+                // The Stats item comes and goes with the queue service
+                queueService.libraryAvailable,
+            ) { user, userDto, discoverActive, _ ->
                 Triple(user, userDto, discoverActive)
             }.collectLatestIn(coroutineScope) { (user, userDto, discoverActive) ->
                 Timber.d(
@@ -200,6 +203,10 @@ class NavDrawerService
                     if (discoverActive && BuildConfig.DOWNLOADS_PAGE_ENABLED) add(NavDrawerItem.Downloads)
                     if (discoverActive && BuildConfig.QUEUE_PAGE_ENABLED) add(NavDrawerItem.Queue)
                     if (discoverActive && BuildConfig.QUEUE_PAGE_ENABLED) add(NavDrawerItem.Tried)
+                    // Only while the queue service answers for the library
+                    if (discoverActive && BuildConfig.STATS_PAGE_ENABLED && queueService.libraryAvailable.value) {
+                        add(NavDrawerItem.Stats)
+                    }
                 }
             val allLibraries = getAllUserLibraries(user.id, userDto.tvAccess)
             val libraries =

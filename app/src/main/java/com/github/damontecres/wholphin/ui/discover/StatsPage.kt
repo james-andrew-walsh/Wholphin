@@ -1,0 +1,403 @@
+package com.github.damontecres.wholphin.ui.discover
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.model.LibraryStats
+import com.github.damontecres.wholphin.data.model.StatsUpdated
+import com.github.damontecres.wholphin.data.model.diskShares
+import com.github.damontecres.wholphin.data.model.formatLibrarySize
+import com.github.damontecres.wholphin.data.model.statsUpdated
+import com.github.damontecres.wholphin.services.QueueResult
+import com.github.damontecres.wholphin.services.QueueService
+import com.github.damontecres.wholphin.ui.components.GridTitle
+import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.components.TextButton
+import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.util.DataLoadingState
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.text.NumberFormat
+import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
+
+// The service caches the numbers for a minute, so there's no point asking more often
+private val STATS_REFRESH_INTERVAL = 60.seconds
+
+/**
+ * @param refreshFailed the last refresh failed, the numbers are what was there before
+ */
+data class StatsState(
+    val stats: DataLoadingState<LibraryStats> = DataLoadingState.Pending,
+    val refreshFailed: Boolean = false,
+)
+
+@HiltViewModel
+class StatsViewModel
+    @Inject
+    constructor(
+        private val queueService: QueueService,
+    ) : ViewModel() {
+        private val _state = MutableStateFlow(StatsState())
+        val state: StateFlow<StatsState> = _state
+
+        // One call at a time, so that older numbers never replace newer ones
+        private val mutex = Mutex()
+
+        fun retry() {
+            _state.update { if (it.stats is DataLoadingState.Success) it else it.copy(stats = DataLoadingState.Loading) }
+            viewModelScope.launchIO { refresh() }
+        }
+
+        suspend fun refresh() {
+            mutex.withLock {
+                val result = queueService.stats()
+                _state.update { current ->
+                    when (result) {
+                        is QueueResult.Success -> {
+                            StatsState(DataLoadingState.Success(result.value))
+                        }
+
+                        is QueueResult.Failure -> {
+                            if (current.stats is DataLoadingState.Success) {
+                                current.copy(refreshFailed = true)
+                            } else {
+                                current.copy(stats = DataLoadingState.Error())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+/**
+ * How big the library is and how much of the disk is free, to read from the couch
+ */
+@Composable
+fun StatsPage(
+    modifier: Modifier = Modifier,
+    viewModel: StatsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+
+    // Each time the page shows, then once a minute while it does
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refresh()
+                delay(STATS_REFRESH_INTERVAL)
+            }
+        }
+    }
+
+    when (val stats = state.stats) {
+        DataLoadingState.Pending,
+        DataLoadingState.Loading,
+        -> {
+            LoadingPage(modifier)
+        }
+
+        is DataLoadingState.Error -> {
+            DownloadsMessage(
+                message = stringResource(R.string.stats_load_error),
+                detail = null,
+                onRetry = viewModel::retry,
+                modifier = modifier,
+            )
+        }
+
+        is DataLoadingState.Success<LibraryStats> -> {
+            StatsContent(
+                stats = stats.data,
+                refreshFailed = state.refreshFailed,
+                onRefresh = viewModel::retry,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatsContent(
+    stats: LibraryStats,
+    refreshFailed: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    // The only thing on the page that takes focus, so the remote has somewhere to land
+    LaunchedEffect(Unit) { focusRequester.tryRequestFocus("stats") }
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    val unknown = stringResource(R.string.stats_unknown)
+    val colors = statsColors()
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .padding(start = 32.dp, top = 16.dp, end = 32.dp, bottom = 32.dp),
+    ) {
+        GridTitle(title = stringResource(R.string.stats_title))
+        Column(
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.widthIn(max = 960.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val movies = stats.movies
+                StatsTile(
+                    label = stringResource(R.string.stats_movies),
+                    color = colors.movies,
+                    headline =
+                        movies?.count?.let {
+                            pluralStringResource(R.plurals.stats_movie_count, it, numbers.format(it))
+                        } ?: unknown,
+                    lines = listOfNotNull(formatLibrarySize(movies?.bytes)),
+                    modifier = Modifier.weight(1f),
+                )
+                val shows = stats.shows
+                StatsTile(
+                    label = stringResource(R.string.stats_shows),
+                    color = colors.shows,
+                    headline =
+                        shows?.count?.let {
+                            pluralStringResource(R.plurals.stats_show_count, it, numbers.format(it))
+                        } ?: unknown,
+                    lines =
+                        listOfNotNull(
+                            shows?.episodes?.let {
+                                pluralStringResource(R.plurals.stats_episode_count, it, numbers.format(it))
+                            },
+                            formatLibrarySize(shows?.bytes),
+                        ),
+                    modifier = Modifier.weight(1f),
+                )
+                val free = formatLibrarySize(stats.disk?.freeBytes)
+                val total = formatLibrarySize(stats.disk?.totalBytes)
+                StatsTile(
+                    label = stringResource(R.string.stats_free),
+                    color = colors.free,
+                    headline = free?.let { stringResource(R.string.stats_free_amount, it) } ?: unknown,
+                    lines = listOfNotNull(total?.let { stringResource(R.string.stats_of_total, it) }),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            DiskBar(stats = stats, colors = colors)
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val updated =
+                when (val at = statsUpdated(stats.updated)) {
+                    StatsUpdated.JustNow -> stringResource(R.string.stats_updated_just_now)
+                    is StatsUpdated.At -> stringResource(R.string.stats_updated_at, at.text)
+                    null -> null
+                }
+            updated?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            if (refreshFailed) {
+                Text(
+                    text = stringResource(R.string.downloads_refresh_error),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            TextButton(
+                stringRes = R.string.stats_refresh,
+                onClick = onRefresh,
+                modifier = Modifier.focusRequester(focusRequester),
+            )
+        }
+    }
+}
+
+private data class StatsColors(
+    val movies: Color,
+    val shows: Color,
+    val other: Color,
+    val free: Color,
+)
+
+@Composable
+private fun statsColors() =
+    StatsColors(
+        movies = MaterialTheme.colorScheme.primary,
+        shows = MaterialTheme.colorScheme.tertiary,
+        other = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        // The empty part of the bar, dimmer than everything else on it
+        free = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f),
+    )
+
+@Composable
+private fun StatsTile(
+    label: String,
+    color: Color,
+    headline: String,
+    lines: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .padding(20.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LegendDot(color)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = headline,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        lines.forEach {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+/**
+ * One bar across the disk: movies, TV, everything else and free, with a legend. Nothing without
+ * the disk's size.
+ */
+@Composable
+private fun DiskBar(
+    stats: LibraryStats,
+    colors: StatsColors,
+) {
+    val shares = stats.diskShares() ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.free),
+        ) {
+            listOf(
+                shares.movies to colors.movies,
+                shares.shows to colors.shows,
+                shares.other to colors.other,
+                shares.free to colors.free,
+            ).forEach { (share, color) ->
+                // A weight must be positive, an empty share takes no room
+                if (share > 0f) {
+                    Box(
+                        Modifier
+                            .weight(share)
+                            .fillMaxSize()
+                            .background(color),
+                    )
+                }
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            LegendItem(stringResource(R.string.stats_movies), colors.movies)
+            LegendItem(stringResource(R.string.stats_tv), colors.shows)
+            LegendItem(stringResource(R.string.stats_other), colors.other)
+            LegendItem(stringResource(R.string.stats_free), colors.free)
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(
+    label: String,
+    color: Color,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LegendDot(color)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Start,
+        )
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color) {
+    Box(
+        Modifier
+            .size(14.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
