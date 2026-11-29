@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -61,6 +62,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.preferences.lazyListWrapScrolling
@@ -531,6 +533,10 @@ fun ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     elevation: Dp = 3.dp,
 ) {
+    if (BuildConfig.LIBRARY_DELETE_ENABLED) {
+        ConfirmLibraryDeleteDialog(itemTitle, onCancel, onConfirm, elevation)
+        return
+    }
     BasicDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -735,4 +741,73 @@ fun chooseStream(
                 )
             },
     )
+}
+
+/**
+ * Confirms a delete through the queue service, which removes the title for everyone. Focus starts on
+ * Cancel, so a stray press of OK doesn't delete anything.
+ */
+@Composable
+private fun ConfirmLibraryDeleteDialog(
+    itemTitle: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    elevation: Dp,
+) {
+    val cancelFocus = remember { FocusRequester() }
+    BasicDialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        elevation = elevation,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier =
+                Modifier
+                    .widthIn(max = 560.dp)
+                    .padding(24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.library_delete_confirm_title, itemTitle),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = stringResource(R.string.library_delete_confirm_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(32.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                // Requested here, once the dialog's window has the button
+                LaunchedEffect(Unit) { cancelFocus.tryRequestFocus() }
+                Button(
+                    onClick = onCancel,
+                    modifier = Modifier.focusRequester(cancelFocus),
+                ) {
+                    Text(text = stringResource(R.string.cancel))
+                }
+                Button(
+                    onClick = onConfirm,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = Color.Red.copy(alpha = .8f),
+                        )
+                        Text(text = stringResource(R.string.delete))
+                    }
+                }
+            }
+        }
+    }
 }

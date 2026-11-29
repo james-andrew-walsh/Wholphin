@@ -26,6 +26,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.preferences.PlayerBackend
+import com.github.damontecres.wholphin.services.deleteTitle
 import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.util.supportedPlayableTypes
@@ -288,7 +289,7 @@ fun ContextMenu(
     }
     if (showDeleteDialog) {
         ConfirmDeleteDialog(
-            itemTitle = item.title ?: "",
+            itemTitle = item.deleteTitle(),
             onCancel = { showDeleteDialog = false },
             onConfirm = {
                 actions.onDeleteItem.invoke(item)

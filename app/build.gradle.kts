@@ -175,6 +175,9 @@ configure<ApplicationExtension> {
         val featureDownloadsPage = "DOWNLOADS_PAGE_ENABLED"
         val featureQueuePage = "QUEUE_PAGE_ENABLED"
         val featureRemoveRequest = "REMOVE_REQUEST_ENABLED"
+        // Delete through the queue service, which removes a title for everyone, and its Stats page
+        val featureLibraryDelete = "LIBRARY_DELETE_ENABLED"
+        val featureStatsPage = "STATS_PAGE_ENABLED"
         // D-pad seeking shows the seek bar with frame thumbnails by default
         val featureTrickplaySeek = "TRICKPLAY_SEEK_DEFAULT"
         val upstreamScheme = "wholphin"
@@ -220,6 +223,8 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureDownloadsPage, false)
             setFeatureFlag(featureQueuePage, false)
             setFeatureFlag(featureRemoveRequest, false)
+            setFeatureFlag(featureLibraryDelete, false)
+            setFeatureFlag(featureStatsPage, false)
             setFeatureFlag(featureTrickplaySeek, false)
             setDeepLink(upstreamScheme, upstreamPlaybackAction)
             setUpgradeBaseline("")
@@ -243,6 +248,8 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureDownloadsPage, false)
             setFeatureFlag(featureQueuePage, false)
             setFeatureFlag(featureRemoveRequest, false)
+            setFeatureFlag(featureLibraryDelete, false)
+            setFeatureFlag(featureStatsPage, false)
             setFeatureFlag(featureTrickplaySeek, false)
             setDeepLink(upstreamScheme, upstreamPlaybackAction)
             setUpgradeBaseline("")
@@ -266,6 +273,8 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureDownloadsPage, false)
             setFeatureFlag(featureQueuePage, false)
             setFeatureFlag(featureRemoveRequest, false)
+            setFeatureFlag(featureLibraryDelete, false)
+            setFeatureFlag(featureStatsPage, false)
             setFeatureFlag(featureTrickplaySeek, false)
             setDeepLink(upstreamScheme, upstreamPlaybackAction)
             setUpgradeBaseline("")
@@ -292,6 +301,8 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureDownloadsPage, true)
             setFeatureFlag(featureQueuePage, true)
             setFeatureFlag(featureRemoveRequest, true)
+            setFeatureFlag(featureLibraryDelete, true)
+            setFeatureFlag(featureStatsPage, true)
             setFeatureFlag(featureTrickplaySeek, true)
             setDeepLink("ourflix", "app.ourflix.PLAYBACK")
             // The upstream release this is merged with, raise it with each upstream merge

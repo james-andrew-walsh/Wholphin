@@ -34,6 +34,8 @@ import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.refreshIfPaged
+import com.github.damontecres.wholphin.services.withoutDeleted
 import com.github.damontecres.wholphin.services.tvAccess
 import com.github.damontecres.wholphin.ui.cards.GridCard
 import com.github.damontecres.wholphin.ui.components.ContextMenuProvider
@@ -99,7 +101,18 @@ class HomeRowGridViewModel
         private val _state = MutableStateFlow(HomeRowGridState())
         val state: StateFlow<HomeRowGridState> = _state
 
+        // A delete replayed from before this page existed is already gone from what it loads
+        private val createdAt = System.currentTimeMillis()
+
         init {
+            // A delete from any page, including this one, leaves the grid
+            viewModelScope.launchIO {
+                mediaManagementService.deletedItemFlow.collect { deleted ->
+                    if (deleted.at < createdAt) return@collect
+                    state.value.loading.refreshIfPaged()
+                    _state.update { it.copy(loading = it.loading.withoutDeleted(listOf(deleted))) }
+                }
+            }
             viewModelScope.launchDefault {
                 when (rowConfig) {
                     is HomeRowConfig.Genres,

@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.DatePlayedService
+import com.github.damontecres.wholphin.services.DeletedItem
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.HomePageResolvedSettings
 import com.github.damontecres.wholphin.services.HomeSettingsService
@@ -20,6 +21,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.withoutDeleted
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.combinePair
 import com.github.damontecres.wholphin.ui.data.RowColumn
@@ -74,8 +76,18 @@ class HomeViewModel
 
         private var dataLoadingJob: Job? = null
 
+        // A delete replayed from before this page existed is already gone from what it loads
+        private val createdAt = System.currentTimeMillis()
+
         init {
             datePlayedService.invalidateAll()
+            // A delete from any page leaves every row at once, then the rows are fetched again
+            viewModelScope.launchDefault {
+                mediaManagementService.deletedItemFlow.collect { deleted ->
+                    dropDeleted(listOf(deleted))
+                    if (deleted.at >= createdAt) init()
+                }
+            }
             serverRepository.currentUserDtoFlow
                 .combinePair(homeSettingsService.currentSettings)
                 .collectLatestIn(viewModelScope) { (userDto, settings) ->
@@ -137,6 +149,18 @@ class HomeViewModel
                 }
             }
         }
+
+        private fun dropDeleted(deleted: List<DeletedItem>) {
+            _state.update { state ->
+                state.copy(homeRows = state.homeRows.map { it.withoutDeleted(deleted) })
+            }
+        }
+
+        /**
+         * A row as fetched, without what was deleted in the last few minutes, which the server may
+         * still return for a moment
+         */
+        private fun HomeRowLoadingState.withoutRecentlyDeleted() = withoutDeleted(mediaManagementService.recentlyDeleted())
 
         suspend fun loadHomeRows(
             userDto: ServerUserConfig,
@@ -229,7 +253,7 @@ class HomeViewModel
                     // Replace rows as they complete
                     val remaining = deferred.withIndex().toMutableList()
                     while (remaining.isNotEmpty()) {
-                        val (rowIndex, rowData) =
+                        val (rowIndex, fetched) =
                             select {
                                 // "Return" the first remaining that is completed
                                 remaining
@@ -238,6 +262,7 @@ class HomeViewModel
                                     }
                             }
                         Timber.v("Got row data index=%s", rowIndex)
+                        val rowData = fetched.withoutRecentlyDeleted()
                         remaining.removeIf { it.index == rowIndex }
                         _state.update { state ->
                             val newRows =
@@ -256,7 +281,7 @@ class HomeViewModel
                         )
                     }
                 } else {
-                    val rows = deferred.awaitAll()
+                    val rows = deferred.awaitAll().map { it.withoutRecentlyDeleted() }
                     Timber.v("Got all rows")
                     _state.update {
                         it.copy(
@@ -312,25 +337,8 @@ class HomeViewModel
             position: RowColumn,
             item: BaseItem,
         ) {
-            deleteItem(context, mediaManagementService, item) {
-                viewModelScope.launchDefault {
-                    val row = state.value.homeRows.getOrNull(position.row)
-                    if (row is HomeRowLoadingState.Success) {
-                        _state.update {
-                            val newRow =
-                                row.items.toMutableList().apply {
-                                    removeAt(position.column)
-                                }
-                            it.copy(
-                                homeRows =
-                                    it.homeRows.toMutableList().apply {
-                                        set(position.row, row.copy(items = newRow))
-                                    },
-                            )
-                        }
-                    }
-                }
-            }
+            // Every row drops it when the delete is sent on deletedItemFlow, see init
+            deleteItem(context, mediaManagementService, item)
         }
 
         fun canDelete(

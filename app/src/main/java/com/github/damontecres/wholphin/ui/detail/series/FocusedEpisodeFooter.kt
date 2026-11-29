@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.FocusState
 import com.github.damontecres.wholphin.data.ChosenStreams
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.services.deleteTitle
 import com.github.damontecres.wholphin.ui.components.ExpandablePlayButtons
 import com.github.damontecres.wholphin.ui.data.ChooseVersionParams
 import org.jellyfin.sdk.model.api.MediaSourceInfo
@@ -42,7 +43,7 @@ fun FocusedEpisodeFooter(
         modifier = modifier,
     ) {
         ExpandablePlayButtons(
-            title = ep.title ?: "",
+            title = ep.deleteTitle(),
             resumePosition = resumePosition,
             watched = dto.userData?.played ?: false,
             favorite = dto.userData?.isFavorite ?: false,

@@ -34,6 +34,8 @@ import com.github.damontecres.wholphin.services.SuggestionService
 import com.github.damontecres.wholphin.services.SuggestionsResource
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.refreshIfPaged
+import com.github.damontecres.wholphin.services.withoutDeleted
 import com.github.damontecres.wholphin.ui.OneTimeLaunchedEffect
 import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
@@ -103,6 +105,20 @@ class RecommendedViewModel
 
         private val _state = MutableStateFlow(RecommendedState())
         val state: StateFlow<RecommendedState> = _state
+
+        // A delete replayed from before this page existed is already gone from what it loads
+        private val createdAt = System.currentTimeMillis()
+
+        init {
+            // A delete from any page leaves every row
+            viewModelScope.launchIO {
+                mediaManagementService.deletedItemFlow.collect { deleted ->
+                    if (deleted.at < createdAt) return@collect
+                    state.value.rows.forEach { it.refreshIfPaged() }
+                    _state.update { it.copy(rows = it.rows.map { row -> row.withoutDeleted(listOf(deleted)) }) }
+                }
+            }
+        }
 
         fun init() {
             viewModelScope.launchDefault {

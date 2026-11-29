@@ -67,15 +67,18 @@ import androidx.tv.material3.NavigationDrawerItemDefaults
 import androidx.tv.material3.NavigationDrawerScope
 import androidx.tv.material3.ProvideTextStyle
 import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.QueueService
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
 import com.github.damontecres.wholphin.ui.FontAwesome
@@ -89,8 +92,10 @@ import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
@@ -109,8 +114,24 @@ class NavDrawerViewModel
         val setupNavigationManager: SetupNavigationManager,
         val backdropService: BackdropService,
         private val musicService: MusicService,
+        private val queueService: QueueService,
     ) : ViewModel() {
         val serviceState = navDrawerService.state
+
+        /**
+         * For the storage bar, null while the queue service doesn't answer
+         */
+        val storage: Flow<LibraryStats?> =
+            combine(queueService.libraryAvailable, queueService.latestStats) { available, stats ->
+                stats.takeIf { BuildConfig.STATS_PAGE_ENABLED && available }
+            }
+
+        fun refreshStorage() = queueService.requestLibraryCheck()
+
+        fun openStats() {
+            setIndex(STATS_INDEX)
+            navigationManager.navigateToFromDrawer(Destination.Stats)
+        }
 
         private val _state = MutableStateFlow(NavDrawerState())
         val state: StateFlow<NavDrawerState> = _state
@@ -207,6 +228,8 @@ class NavDrawerViewModel
                             SEARCH_INDEX
                         } else if (key is Destination.NowPlaying) {
                             NOW_PLAYING_INDEX
+                        } else if (key is Destination.Stats) {
+                            STATS_INDEX
                         } else {
                             val idx = asDestinations.indexOf(key)
                             if (idx >= 0) {
@@ -311,6 +334,7 @@ data class ServerNavDrawerItem(
 private const val HOME_INDEX = -1
 private const val SEARCH_INDEX = -2
 private const val NOW_PLAYING_INDEX = -3
+private const val STATS_INDEX = -4
 
 /**
  * Display the left side navigation drawer with [DestinationContent] on the right
@@ -345,6 +369,10 @@ fun NavDrawer(
     }
     val serviceState by viewModel.serviceState.collectAsState()
     val state by viewModel.state.collectAsState()
+    val storage by viewModel.storage.collectAsState(null)
+    LaunchedEffect(drawerState.currentValue) {
+        if (drawerState.isOpen) viewModel.refreshStorage()
+    }
     val moreExpanded = state.moreExpanded
     // A negative index is a built-in page, >=0 is a library
     val selectedIndex = state.selectedIndex
@@ -401,6 +429,20 @@ fun NavDrawer(
                         },
                         modifier = Modifier,
                     )
+                    storage?.let { stats ->
+                        StorageNavItem(
+                            stats = stats,
+                            selected = selectedIndex == STATS_INDEX,
+                            drawerOpen = isOpen,
+                            onClick = viewModel::openStats,
+                            modifier =
+                                Modifier
+                                    .ifElse(
+                                        selectedIndex == STATS_INDEX,
+                                        Modifier.focusRequester(focusRequester),
+                                    ),
+                        )
+                    }
                     AnimatedVisibility(
                         visible = serviceState.nowPlayingEnabled,
                         enter = expandVertically(expandFrom = Alignment.Top),
