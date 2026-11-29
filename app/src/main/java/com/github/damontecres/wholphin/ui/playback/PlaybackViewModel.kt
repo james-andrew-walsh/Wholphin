@@ -1612,7 +1612,8 @@ class PlaybackViewModel
         fun changeAudioBoost(level: Int) {
             val audioBoost = currentPlayer.value?.audioBoost ?: return
             if (audioBoost.setLevel(level)) {
-                // Whether to decode in the app is only decided when starting. This keeps the position
+                // Whether to decode in the app is only decided when starting. This keeps the position,
+                // and is only needed once for a title whose sound is not decoded yet
                 Timber.i("Audio boost level %s, preparing again", level)
                 player.stop()
                 player.prepare()

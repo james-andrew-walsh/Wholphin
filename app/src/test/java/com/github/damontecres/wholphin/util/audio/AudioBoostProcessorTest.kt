@@ -6,11 +6,14 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioSink.AudioSinkConfig
+import com.google.common.collect.ImmutableList
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
@@ -170,8 +173,10 @@ class AudioBoostProcessorTest {
             .setPcmEncoding(C.ENCODING_PCM_16BIT)
             .build()
 
+    private val delegate = mockk<AudioSink>(relaxed = true)
+
     private fun sink(audioBoost: AudioBoost): AudioSink {
-        val sink = mockk<AudioSink>()
+        val sink = delegate
         every { sink.supportsFormat(any()) } returns true
         every { sink.getFormatSupport(any()) } returns AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
         every { sink.getFormatOffloadSupport(any()) } returns
@@ -180,17 +185,31 @@ class AudioBoostProcessorTest {
     }
 
     @Test
-    fun `Encoded sound is decoded in the app only while the boost is on`() {
+    fun `Encoded sound is decoded in the app once the boost has been on`() {
         val audioBoost = AudioBoost(0)
         val sink = sink(audioBoost)
         assertTrue(sink.supportsFormat(ac3))
         assertTrue(sink.getFormatOffloadSupport(ac3).isFormatSupported)
 
+        sink.configure(AudioSinkConfig.Builder(ac3).build())
+        // What plays now is not decoded, so it must start again
         assertTrue(audioBoost.setLevel(1))
         assertFalse(sink.supportsFormat(ac3))
         assertEquals(AudioSink.SINK_FORMAT_UNSUPPORTED, sink.getFormatSupport(ac3))
         assertFalse(sink.getFormatOffloadSupport(ac3).isFormatSupported)
         assertTrue(sink.supportsFormat(pcm))
+
+        // Never again after that
+        assertFalse(audioBoost.setLevel(0))
+        assertFalse(sink.supportsFormat(ac3))
+        assertFalse(audioBoost.setLevel(1))
+    }
+
+    @Test
+    fun `Sound the device can't decode is not started again for nothing`() {
+        val audioBoost = AudioBoost(0)
+        sink(audioBoost).configure(AudioSinkConfig.Builder(dts).build())
+        assertFalse(audioBoost.setLevel(1))
     }
 
     @Test
@@ -201,12 +220,68 @@ class AudioBoostProcessorTest {
     }
 
     @Test
-    fun `Only turning it on or off needs a new start`() {
-        val audioBoost = AudioBoost(1)
-        assertFalse(audioBoost.setLevel(3))
-        assertTrue(audioBoost.setLevel(0))
-        assertFalse(audioBoost.setLevel(0))
-        assertTrue(audioBoost.setLevel(9))
+    fun `Decoded sound never needs a new start`() {
+        val audioBoost = AudioBoost(0)
+        sink(audioBoost).configure(AudioSinkConfig.Builder(pcm).build())
+        listOf(1, 3, 0, 0, 9).forEach { assertFalse(audioBoost.setLevel(it)) }
         assertEquals(3, audioBoost.level.value)
+    }
+
+    @Test
+    fun `Turning it on or off configures the output again, between two buffers`() {
+        val audioBoost = AudioBoost(0)
+        val sink = sink(audioBoost)
+        val configs = mutableListOf<AudioSinkConfig>()
+        every { delegate.configure(capture(configs)) } returns Unit
+        val results = ArrayDeque(listOf(true, false, true, true, true, true))
+        every { delegate.handleBuffer(any(), any(), any()) } answers { results.removeFirst() }
+        val format = pcm.buildUpon().setEncoderDelay(1_000).build()
+        sink.configure(AudioSinkConfig.Builder(format).setPreferredBufferSizeOverride(7).build())
+
+        val buffers = List(5) { ByteBuffer.allocate(4) }
+        sink.handleBuffer(buffers[0], 0, 1)
+        // Only part of this is handled when it is turned on
+        assertFalse(sink.handleBuffer(buffers[1], 1, 1))
+        audioBoost.setLevel(2)
+        assertTrue(sink.handleBuffer(buffers[1], 1, 1))
+        assertEquals(1, configs.size)
+
+        sink.handleBuffer(buffers[2], 2, 1)
+        assertEquals(2, configs.size)
+        assertEquals(0, configs[1].format.encoderDelay)
+        assertEquals(7, configs[1].preferredBufferSizeOverride)
+
+        // Another level does not need it
+        audioBoost.setLevel(3)
+        sink.handleBuffer(buffers[3], 3, 1)
+        assertEquals(2, configs.size)
+        audioBoost.setLevel(0)
+        sink.handleBuffer(buffers[4], 4, 1)
+        assertEquals(3, configs.size)
+    }
+
+    @Test
+    fun `A real output can be turned on and off while playing`() {
+        val audioBoost = AudioBoost(0)
+        val pipeline = AudioProcessingPipeline(ImmutableList.of(audioBoost.processor))
+
+        fun configure(): AudioFormat = pipeline.configure(surround).also { pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT) }
+        assertEquals(surround, configure())
+        assertFalse(pipeline.isOperational)
+
+        audioBoost.setLevel(2)
+        assertEquals(stereo, configure())
+        assertTrue(pipeline.isOperational)
+        val input = sound(surround, 1_000)
+        pipeline.queueInput(input)
+        assertTrue(pipeline.output.hasRemaining())
+
+        audioBoost.setLevel(0)
+        // As the sink does, what is in it comes out before it changes
+        assertEquals(surround, pipeline.configure(surround))
+        pipeline.queueEndOfStream()
+        while (!pipeline.isEnded) pipeline.output.let { it.position(it.limit()) }
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        assertFalse(pipeline.isOperational)
     }
 }

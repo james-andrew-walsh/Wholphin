@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
@@ -21,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -272,18 +274,21 @@ fun PlaybackDialog(
                     properties = DialogProperties(usePlatformDefaultWidth = false),
                 ) {
                     val dialogWindowProvider = LocalView.current.parent as? DialogWindowProvider
-                    dialogWindowProvider?.window?.let { window ->
-                        window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                        window.setDimAmount(0f)
+                    dialogWindowProvider?.window?.setDimAmount(0f)
+
+                    Box(
+                        contentAlignment = AbsoluteAlignment.BottomLeft,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        AudioBoostPanel(
+                            level = level,
+                            meter = audioBoost.meter,
+                            audioDecoded = settings.audioDecoded,
+                            isPlaying = settings.isPlaying,
+                            onChangeLevel = onChangeAudioBoost,
+                            modifier = Modifier.padding(24.dp),
+                        )
                     }
-                    AudioBoostPanel(
-                        level = level,
-                        meter = audioBoost.meter,
-                        audioDecoded = settings.audioDecoded,
-                        isPlaying = settings.isPlaying,
-                        onChangeLevel = onChangeAudioBoost,
-                        modifier = Modifier.padding(24.dp),
-                    )
                 }
             }
         }

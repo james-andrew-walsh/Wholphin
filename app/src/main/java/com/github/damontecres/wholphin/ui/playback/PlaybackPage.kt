@@ -342,8 +342,10 @@ fun PlaybackPageContent(
                 Modifier
                     .fillMaxSize(playerSize)
                     .align(Alignment.TopCenter)
-                    .onKeyEvent(keyHandler::onKeyEvent)
-                    .focusRequester(focusRequester)
+                    .onKeyEvent {
+                        // The keys are for the audio boost while it is shown
+                        playbackDialog == PlaybackDialogType.AUDIO_BOOST || keyHandler.onKeyEvent(it)
+                    }.focusRequester(focusRequester)
                     .focusable(),
         ) {
             var playerSurfaceSize by remember { mutableStateOf(IntSize.Zero) }

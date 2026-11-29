@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +53,9 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -160,7 +165,6 @@ fun AudioBoostPanel(
     )
     val lamp by animateFloatAsState(if (level > 0) 1f else 0f, label = "lamp")
 
-    val textMeasurer = rememberTextMeasurer()
     val title = stringResource(R.string.audio_boost)
     val options = stringArrayResource(R.array.audio_boost_options)
     val labels =
@@ -175,40 +179,72 @@ fun AudioBoostPanel(
     val unavailable = level > 0 && noSignal && !audioDecoded
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
 
+    val density = LocalDensity.current
+    Box(modifier) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density * SCALE)) {
+            Faceplate(
+                labels = labels,
+                level = level,
+                before = before,
+                after = after,
+                knob = { knob },
+                lamp = { lamp },
+                unavailable = unavailable,
+                modifier =
+                    Modifier
+                        .semantics {
+                            contentDescription = title
+                            stateDescription = options[level]
+                        }.focusRequester(focusRequester)
+                        .onKeyEvent {
+                            val change =
+                                when (it.key) {
+                                    Key.DirectionRight -> if (isLtr) 1 else -1
+                                    Key.DirectionLeft -> if (isLtr) -1 else 1
+                                    Key.DirectionUp -> 1
+                                    Key.DirectionDown -> -1
+                                    else -> return@onKeyEvent false
+                                }
+                            if (it.type == KeyEventType.KeyDown) {
+                                val new = (level + change).coerceIn(0, AudioBoostParams.MAX_LEVEL)
+                                if (new != level) onChangeLevel(new)
+                            }
+                            true
+                        }.focusable(),
+            )
+        }
+    }
+}
+
+/** The panel is drawn at this much of its design size */
+private const val SCALE = 0.5f
+
+@Composable
+private fun Faceplate(
+    labels: PanelLabels,
+    level: Int,
+    before: Needle,
+    after: Needle,
+    knob: () -> Float,
+    lamp: () -> Float,
+    unavailable: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val textMeasurer = rememberTextMeasurer()
     Box(
-        modifier =
-            modifier
-                .size(width = 620.dp, height = 236.dp)
-                .semantics {
-                    contentDescription = title
-                    stateDescription = options[level]
-                }.focusRequester(focusRequester)
-                .onKeyEvent {
-                    val change =
-                        when (it.key) {
-                            Key.DirectionRight -> if (isLtr) 1 else -1
-                            Key.DirectionLeft -> if (isLtr) -1 else 1
-                            Key.DirectionUp -> 1
-                            Key.DirectionDown -> -1
-                            else -> return@onKeyEvent false
-                        }
-                    if (it.type == KeyEventType.KeyDown) {
-                        val new = (level + change).coerceIn(0, AudioBoostParams.MAX_LEVEL)
-                        if (new != level) onChangeLevel(new)
-                    }
-                    true
-                }.focusable()
-                .drawWithCache {
-                    onDrawBehind {
-                        drawFaceplate()
-                        drawMeterFace(textMeasurer, labels, lamp)
-                    }
-                },
+        modifier
+            .size(width = 620.dp, height = 236.dp)
+            .drawWithCache {
+                onDrawBehind {
+                    drawFaceplate()
+                    drawMeterFace(textMeasurer, labels, lamp())
+                }
+            },
     ) {
         Canvas(Modifier.matchParentSize()) {
-            drawNeedles(before.position, after.position, lamp)
-            drawKnob(textMeasurer, labels, knob, level)
-            drawLamp(lamp)
+            drawNeedles(before.position, after.position, lamp())
+            drawKnob(textMeasurer, labels, knob(), level)
+            drawLamp(lamp())
             drawLegend(textMeasurer, labels, unavailable)
         }
     }
@@ -381,8 +417,8 @@ private fun DrawScope.drawMeterFace(
             drawCenteredText(
                 textMeasurer,
                 if (vu > 0) "+$vu" else "${-vu}",
-                pivot.polar(angle, radius + 17.dp.toPx()),
-                12.sp,
+                pivot.polar(angle, radius + 20.dp.toPx()),
+                17.sp,
                 color,
                 rotation = angle,
             )
@@ -392,7 +428,7 @@ private fun DrawScope.drawMeterFace(
         textMeasurer,
         "VU",
         Offset(rect.center.x, rect.top + rect.height * 0.62f),
-        26.sp,
+        30.sp,
         Ink,
         family = FontFamily.Serif,
     )
@@ -400,7 +436,7 @@ private fun DrawScope.drawMeterFace(
         textMeasurer,
         labels.meter,
         Offset(rect.center.x, rect.top + rect.height * 0.79f),
-        10.sp,
+        15.sp,
         Ink,
         spacing = 2.sp,
     )
@@ -506,8 +542,8 @@ private fun DrawScope.drawKnob(
         drawCenteredText(
             textMeasurer,
             if (i == 0) labels.off else "$i",
-            center.polar(angle, radius + 24.dp.toPx()),
-            if (i == 0) 12.sp else 16.sp,
+            center.polar(angle, radius + (if (i == 0) 30.dp else 26.dp).toPx()),
+            if (i == 0) 17.sp else 23.sp,
             color,
         )
     }
@@ -602,15 +638,16 @@ private fun DrawScope.drawLegend(
     unavailable: Boolean,
 ) {
     val x = controlsCenterX()
-    drawCenteredText(textMeasurer, labels.title, Offset(x - 8.dp.toPx(), 34.dp.toPx()), 14.sp, Engraved, spacing = 2.sp)
+    drawCenteredText(textMeasurer, labels.title, Offset(x - 16.dp.toPx(), 34.dp.toPx()), 18.sp, Engraved, spacing = 2.sp)
     val y = size.height - 26.dp.toPx()
     if (unavailable) {
         drawCenteredText(
             textMeasurer,
             labels.unavailable,
             Offset(x, y),
-            9.sp,
+            14.sp,
             Color(0xFFFFC65C),
+            maxWidth = 230.dp.toPx(),
         )
         return
     }
@@ -631,7 +668,7 @@ private fun DrawScope.drawLegend(
             Offset(center + line / 2, y - 9.dp.toPx()),
             2.2.dp.toPx(),
         )
-        drawCenteredText(textMeasurer, label, Offset(center, y + 3.dp.toPx()), 9.sp, Engraved, spacing = 1.sp)
+        drawCenteredText(textMeasurer, label, Offset(center, y + 4.dp.toPx()), 15.sp, Engraved, spacing = 1.sp)
     }
 }
 
@@ -644,6 +681,7 @@ private fun DrawScope.drawCenteredText(
     spacing: TextUnit = TextUnit.Unspecified,
     family: FontFamily = FontFamily.SansSerif,
     rotation: Float = 0f,
+    maxWidth: Float? = null,
 ) {
     val layout =
         textMeasurer.measure(
@@ -654,8 +692,10 @@ private fun DrawScope.drawCenteredText(
                 fontWeight = FontWeight.Bold,
                 fontFamily = family,
                 letterSpacing = spacing,
+                textAlign = TextAlign.Center,
             ),
-            softWrap = false,
+            softWrap = maxWidth != null,
+            constraints = maxWidth?.let { Constraints(maxWidth = it.toInt()) } ?: Constraints(),
         )
     rotate(rotation, center) {
         drawText(
