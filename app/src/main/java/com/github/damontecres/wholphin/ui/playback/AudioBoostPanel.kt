@@ -515,6 +515,62 @@ private fun DrawScope.drawNeedles(
     }
 }
 
+/**
+ * A meter small enough for a button
+ *
+ * @param color of the outline while the boost is off, when it is not lit
+ */
+internal fun DrawScope.drawMiniVuMeter(
+    level: Int,
+    color: Color,
+) {
+    val on = level > 0
+    val width = size.width * 0.92f
+    val height = width * 0.8f
+    val face = Rect(Offset((size.width - width) / 2, (size.height - height) / 2), Size(width, height))
+    val line = size.width * 0.07f
+    val corner = CornerRadius(size.width * 0.14f)
+    val ink = if (on) Ink else color
+    val path = Path().apply { addRoundRect(RoundRect(face.deflate(line / 2), corner)) }
+    if (on) drawPath(path, Brush.verticalGradient(listOf(FaceOnEdge, FaceOn), face.top, face.bottom))
+    clipPath(path) {
+        val pivot = Offset(face.center.x, face.bottom + height * 0.1f)
+        val radius = height * 0.72f
+        val arc = Rect(pivot, radius)
+
+        fun drawScale(
+            from: Float,
+            to: Float,
+            scaleColor: Color,
+        ) = drawArc(
+            color = scaleColor,
+            startAngle = from - 90f,
+            sweepAngle = to - from,
+            useCenter = false,
+            topLeft = arc.topLeft,
+            size = arc.size,
+            style = Stroke(line),
+        )
+        drawScale(-48f, 18f, ink)
+        drawScale(18f, 48f, if (on) RedInk else ink)
+        drawLine(
+            ink,
+            pivot,
+            pivot.polar(-40f + 26f * level, radius * 1.02f),
+            line * 1.1f,
+            StrokeCap.Round,
+        )
+        drawCircle(ink, height * 0.2f, pivot)
+    }
+    drawRoundRect(
+        color = if (on) Color.Black else color,
+        topLeft = face.topLeft + Offset(line / 2, line / 2),
+        size = Size(face.width - line, face.height - line),
+        cornerRadius = corner,
+        style = Stroke(line),
+    )
+}
+
 /** The middle of the part to the right of the meter */
 private fun DrawScope.controlsCenterX() = (meterRect().right + 7.dp.toPx() + size.width) / 2
 

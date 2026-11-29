@@ -485,7 +485,18 @@ fun PlaybackPageContent(
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                 skipBackOnResume = preferences.appPreferences.playbackPreferences.skipBackOnResume,
                 onPlaybackActionClick = onPlaybackActionClick,
-                onClickPlaybackDialogType = { playbackDialog = it },
+                onClickPlaybackDialogType = {
+                    if (it == PlaybackDialogType.AUDIO_BOOST) {
+                        // Hide controls so the picture is fully visible
+                        controllerViewState.hideControls()
+                    }
+                    playbackDialog = it
+                },
+                audioBoostLevel =
+                    playerInstance.audioBoost
+                        ?.level
+                        ?.collectAsState()
+                        ?.value,
                 onSeekBarChange = seekBarState::onValueChange,
                 showDebugInfo = showDebugInfo,
                 currentPlayback = state.currentPlayback,
