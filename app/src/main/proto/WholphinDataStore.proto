@@ -89,6 +89,9 @@ message PlaybackPreferences {
   string external_player = 24;
   bool cinema_mode = 25;
   DpadSeekMode dpad_seek_mode = 26;
+
+  // Numbered apart from the fields upstream adds
+  int32 audio_boost = 1000;
 }
 
 enum DpadSeekMode {

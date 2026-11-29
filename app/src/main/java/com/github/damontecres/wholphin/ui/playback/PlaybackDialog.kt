@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +31,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,7 @@ import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialog
 import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialogItem
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.util.audio.AudioBoost
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
@@ -60,6 +63,7 @@ enum class PlaybackDialogType {
     PLAYBACK_SPEED,
     VIDEO_SCALE,
     SUBTITLE_DELAY,
+    AUDIO_BOOST,
 }
 
 data class PlaybackSettings(
@@ -73,6 +77,9 @@ data class PlaybackSettings(
     val subtitleDelay: Duration,
     val hasSubtitleDownloadPermission: Boolean,
     val playbackSpeedEnabled: Boolean,
+    val audioBoost: AudioBoost?,
+    val audioDecoded: Boolean,
+    val isPlaying: () -> Boolean,
 )
 
 /**
@@ -94,6 +101,7 @@ fun PlaybackDialog(
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onChangeSubtitleDelay: (Duration) -> Unit,
+    onChangeAudioBoost: (Int) -> Unit,
 ) {
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     // TODO, shouldn't this work out of the box?
@@ -132,8 +140,18 @@ fun PlaybackDialog(
         }
 
         PlaybackDialogType.SETTINGS -> {
+            val audioBoostOptions = stringArrayResource(R.array.audio_boost_options)
             val options =
                 buildList {
+                    settings.audioBoost?.let { audioBoost ->
+                        add(
+                            BottomDialogItem(
+                                data = PlaybackDialogType.AUDIO_BOOST,
+                                headline = stringResource(R.string.audio_boost),
+                                supporting = audioBoostOptions[audioBoost.level.value],
+                            ),
+                        )
+                    }
                     add(
                         BottomDialogItem(
                             data = PlaybackDialogType.PLAYBACK_SPEED,
@@ -244,6 +262,30 @@ fun PlaybackDialog(
                 },
                 gravity = leftGravity,
             )
+        }
+
+        PlaybackDialogType.AUDIO_BOOST -> {
+            settings.audioBoost?.let { audioBoost ->
+                val level by audioBoost.level.collectAsState()
+                Dialog(
+                    onDismissRequest = onDismissRequest,
+                    properties = DialogProperties(usePlatformDefaultWidth = false),
+                ) {
+                    val dialogWindowProvider = LocalView.current.parent as? DialogWindowProvider
+                    dialogWindowProvider?.window?.let { window ->
+                        window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                        window.setDimAmount(0f)
+                    }
+                    AudioBoostPanel(
+                        level = level,
+                        meter = audioBoost.meter,
+                        audioDecoded = settings.audioDecoded,
+                        isPlaying = settings.isPlaying,
+                        onChangeLevel = onChangeAudioBoost,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
+            }
         }
 
         PlaybackDialogType.SUBTITLE_DELAY -> {

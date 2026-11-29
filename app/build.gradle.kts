@@ -178,6 +178,8 @@ configure<ApplicationExtension> {
         // Delete through the queue service, which removes a title for everyone, and its Stats page
         val featureLibraryDelete = "LIBRARY_DELETE_ENABLED"
         val featureStatsPage = "STATS_PAGE_ENABLED"
+        // Boost of the sound decoded by ExoPlayer, led by the dialogue
+        val featureAudioBoost = "AUDIO_BOOST_ENABLED"
         // D-pad seeking shows the seek bar with frame thumbnails by default
         val featureTrickplaySeek = "TRICKPLAY_SEEK_DEFAULT"
         val upstreamScheme = "wholphin"
@@ -225,6 +227,7 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureRemoveRequest, false)
             setFeatureFlag(featureLibraryDelete, false)
             setFeatureFlag(featureStatsPage, false)
+            setFeatureFlag(featureAudioBoost, false)
             setFeatureFlag(featureTrickplaySeek, false)
             setDeepLink(upstreamScheme, upstreamPlaybackAction)
             setUpgradeBaseline("")
@@ -250,6 +253,7 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureRemoveRequest, false)
             setFeatureFlag(featureLibraryDelete, false)
             setFeatureFlag(featureStatsPage, false)
+            setFeatureFlag(featureAudioBoost, false)
             setFeatureFlag(featureTrickplaySeek, false)
             setDeepLink(upstreamScheme, upstreamPlaybackAction)
             setUpgradeBaseline("")
@@ -275,6 +279,7 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureRemoveRequest, false)
             setFeatureFlag(featureLibraryDelete, false)
             setFeatureFlag(featureStatsPage, false)
+            setFeatureFlag(featureAudioBoost, false)
             setFeatureFlag(featureTrickplaySeek, false)
             setDeepLink(upstreamScheme, upstreamPlaybackAction)
             setUpgradeBaseline("")
@@ -303,6 +308,7 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureRemoveRequest, true)
             setFeatureFlag(featureLibraryDelete, true)
             setFeatureFlag(featureStatsPage, true)
+            setFeatureFlag(featureAudioBoost, true)
             setFeatureFlag(featureTrickplaySeek, true)
             setDeepLink("ourflix", "app.ourflix.PLAYBACK")
             // The upstream release this is merged with, raise it with each upstream merge

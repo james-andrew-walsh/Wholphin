@@ -752,6 +752,9 @@ fun PlaybackPageContent(
                     // TODO Passing through audio prevents changing playback speed
                     // See https://github.com/damontecres/Wholphin/issues/164
                     playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
+                    audioBoost = playerInstance.audioBoost,
+                    audioDecoded = state.currentPlayback?.audioDecoder != null,
+                    isPlaying = { player.isPlaying },
                 ),
             onDismissRequest = {
                 playbackDialog =
@@ -771,14 +774,15 @@ fun PlaybackPageContent(
                 controllerViewState.pulseControls(Long.MAX_VALUE)
             },
             onClickPlaybackDialogType = {
-                if (it == PlaybackDialogType.SUBTITLE_DELAY) {
-                    // Hide controls so subtitles are fully visible
+                if (it == PlaybackDialogType.SUBTITLE_DELAY || it == PlaybackDialogType.AUDIO_BOOST) {
+                    // Hide controls so the picture is fully visible
                     controllerViewState.hideControls()
                 }
                 playbackDialog = it
             },
             onPlaybackActionClick = onPlaybackActionClick,
             onChangeSubtitleDelay = { viewModel.updateSubtitleDelay(it) },
+            onChangeAudioBoost = viewModel::changeAudioBoost,
             enableSubtitleDelay = player is MpvPlayer,
             enableVideoScale = player !is MpvPlayer,
         )

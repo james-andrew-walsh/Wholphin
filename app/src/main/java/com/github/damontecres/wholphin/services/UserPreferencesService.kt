@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.services
 
 import androidx.datastore.core.DataStore
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import kotlinx.coroutines.flow.Flow
@@ -26,4 +27,10 @@ class UserPreferencesService
             }
 
         suspend fun getCurrent(): UserPreferences = flow.first()
+
+        suspend fun setAudioBoost(level: Int) {
+            preferencesDataStore.updateData {
+                AppPreference.AudioBoostPref.setter(it, level)
+            }
+        }
     }
