@@ -15,6 +15,7 @@ import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
 import com.github.damontecres.wholphin.ui.preferences.PreferenceScreenOption
 import com.github.damontecres.wholphin.ui.preferences.PreferenceValidation
 import com.github.damontecres.wholphin.util.DebugLogTree
+import com.github.damontecres.wholphin.util.audio.AudioBoostParams
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -703,6 +704,20 @@ sealed interface AppPreference<Pref, T> {
                 valueToIndex = { if (it != PrefContentScale.UNRECOGNIZED) it.number else 0 },
             )
 
+        val AudioBoostPref =
+            AppChoicePreference<AppPreferences, Int>(
+                title = R.string.audio_boost,
+                defaultValue = 0,
+                getter = { it.playbackPreferences.audioBoost.coerceIn(0, AudioBoostParams.MAX_LEVEL) },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackPreferences { audioBoost = value }
+                },
+                displayValues = R.array.audio_boost_options,
+                subtitles = R.array.audio_boost_options_subtitles,
+                indexToValue = { it },
+                valueToIndex = { it },
+            )
+
         val FfmpegPreference =
             AppChoicePreference<AppPreferences, MediaExtensionStatus>(
                 title = R.string.ffmpeg_extension_pref,
@@ -1135,11 +1150,14 @@ val basicPreferences =
         PreferenceGroup(
             title = R.string.playback,
             preferences =
-                listOf(
-                    AppPreference.SkipForward,
-                    AppPreference.SkipBack,
-                    AppPreference.SkipBackOnResume,
-                ),
+                buildList {
+                    add(AppPreference.SkipForward)
+                    add(AppPreference.SkipBack)
+                    add(AppPreference.SkipBackOnResume)
+                    if (BuildConfig.AUDIO_BOOST_ENABLED) {
+                        add(AppPreference.AudioBoostPref)
+                    }
+                },
         ),
         PreferenceGroup(
             title = R.string.next_up,

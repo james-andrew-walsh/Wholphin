@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.audio.AudioBoost
 import io.github.peerless2012.ass.media.AssHandler
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 
@@ -41,6 +42,7 @@ data class PlayerInstance(
     val player: Player,
     val backend: PlayerBackend,
     val assHandler: AssHandler?,
+    val audioBoost: AudioBoost? = null,
 )
 
 data class MediaSegmentState(

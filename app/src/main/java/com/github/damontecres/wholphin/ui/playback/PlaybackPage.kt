@@ -342,8 +342,10 @@ fun PlaybackPageContent(
                 Modifier
                     .fillMaxSize(playerSize)
                     .align(Alignment.TopCenter)
-                    .onKeyEvent(keyHandler::onKeyEvent)
-                    .focusRequester(focusRequester)
+                    .onKeyEvent {
+                        // The keys are for the audio boost while it is shown
+                        playbackDialog == PlaybackDialogType.AUDIO_BOOST || keyHandler.onKeyEvent(it)
+                    }.focusRequester(focusRequester)
                     .focusable(),
         ) {
             var playerSurfaceSize by remember { mutableStateOf(IntSize.Zero) }
@@ -483,7 +485,18 @@ fun PlaybackPageContent(
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                 skipBackOnResume = preferences.appPreferences.playbackPreferences.skipBackOnResume,
                 onPlaybackActionClick = onPlaybackActionClick,
-                onClickPlaybackDialogType = { playbackDialog = it },
+                onClickPlaybackDialogType = {
+                    if (it == PlaybackDialogType.AUDIO_BOOST) {
+                        // Hide controls so the picture is fully visible
+                        controllerViewState.hideControls()
+                    }
+                    playbackDialog = it
+                },
+                audioBoostLevel =
+                    playerInstance.audioBoost
+                        ?.level
+                        ?.collectAsState()
+                        ?.value,
                 onSeekBarChange = seekBarState::onValueChange,
                 showDebugInfo = showDebugInfo,
                 currentPlayback = state.currentPlayback,
@@ -752,6 +765,9 @@ fun PlaybackPageContent(
                     // TODO Passing through audio prevents changing playback speed
                     // See https://github.com/damontecres/Wholphin/issues/164
                     playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
+                    audioBoost = playerInstance.audioBoost,
+                    audioDecoded = state.currentPlayback?.audioDecoder != null,
+                    isPlaying = { player.isPlaying },
                 ),
             onDismissRequest = {
                 playbackDialog =
@@ -771,14 +787,15 @@ fun PlaybackPageContent(
                 controllerViewState.pulseControls(Long.MAX_VALUE)
             },
             onClickPlaybackDialogType = {
-                if (it == PlaybackDialogType.SUBTITLE_DELAY) {
-                    // Hide controls so subtitles are fully visible
+                if (it == PlaybackDialogType.SUBTITLE_DELAY || it == PlaybackDialogType.AUDIO_BOOST) {
+                    // Hide controls so the picture is fully visible
                     controllerViewState.hideControls()
                 }
                 playbackDialog = it
             },
             onPlaybackActionClick = onPlaybackActionClick,
             onChangeSubtitleDelay = { viewModel.updateSubtitleDelay(it) },
+            onChangeAudioBoost = viewModel::changeAudioBoost,
             enableSubtitleDelay = player is MpvPlayer,
             enableVideoScale = player !is MpvPlayer,
         )

@@ -18,6 +18,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -25,6 +27,7 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.AssPlaybackMode
@@ -37,6 +40,7 @@ import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
 import com.github.damontecres.wholphin.util.BitstreamFilteringCodecAdapterFactory
 import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import com.github.damontecres.wholphin.util.audio.AudioBoost
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.factory.AssRenderersFactory
@@ -76,6 +80,7 @@ class PlayerFactory
                 }
             }
             var assHandler: AssHandler? = null
+            var audioBoost: AudioBoost? = null
             val newPlayer =
                 when (backend.normalized()) {
                     PlayerBackend.PREFER_MPV,
@@ -110,8 +115,11 @@ class PlayerFactory
                             }
                         val dataSourceFactory = DefaultDataSource.Factory(context)
                         val extractorsFactory = createExtractorsFactory()
+                        if (BuildConfig.AUDIO_BOOST_ENABLED) {
+                            audioBoost = AudioBoost(prefs.audioBoost)
+                        }
                         var renderersFactory: RenderersFactory =
-                            WholphinRenderersFactory(context, decodeAv1, preferDolbyVision)
+                            WholphinRenderersFactory(context, decodeAv1, preferDolbyVision, audioBoost)
                                 .setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -174,7 +182,7 @@ class PlayerFactory
                     }
                 }
             currentPlayer = newPlayer
-            return PlayerCreation(newPlayer, assHandler)
+            return PlayerCreation(newPlayer, assHandler, audioBoost)
         }
 
         fun createAudioPlayer(
@@ -263,6 +271,7 @@ val Player.isReleased: Boolean
 data class PlayerCreation(
     val player: Player,
     val assHandler: AssHandler? = null,
+    val audioBoost: AudioBoost? = null,
 )
 
 // Code is adapted from https://github.com/androidx/media/blob/release/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java#L436
@@ -270,7 +279,26 @@ class WholphinRenderersFactory(
     context: Context,
     private val av1Enabled: Boolean,
     private val preferDolbyVisionOverHdr10Plus: Boolean = false,
+    private val audioBoost: AudioBoost? = null,
 ) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink? {
+        if (audioBoost == null) {
+            return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        }
+        val sink =
+            DefaultAudioSink
+                .Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf(audioBoost.processor))
+                .build()
+        return audioBoost.wrap(context, sink)
+    }
+
     @OptIn(ExperimentalApi::class)
     override fun buildVideoRenderers(
         context: Context,

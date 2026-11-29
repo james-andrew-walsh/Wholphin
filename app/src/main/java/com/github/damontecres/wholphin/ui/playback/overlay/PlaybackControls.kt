@@ -6,6 +6,7 @@ import android.view.Gravity
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,6 +49,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -76,6 +79,7 @@ import com.github.damontecres.wholphin.ui.formatDuration
 import com.github.damontecres.wholphin.ui.indexOfFirstOrNull
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.playback.PlaybackDialogType
+import com.github.damontecres.wholphin.ui.playback.drawMiniVuMeter
 import com.github.damontecres.wholphin.ui.seekBack
 import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.skipStringRes
@@ -147,6 +151,7 @@ fun PlaybackControls(
     modifier: Modifier = Modifier,
     initialFocusRequester: FocusRequester = remember { FocusRequester() },
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    audioBoostLevel: Int? = null,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -190,6 +195,7 @@ fun PlaybackControls(
             LeftPlaybackButtons(
                 onControllerInteraction = onControllerInteraction,
                 onClickPlaybackDialogType = onClickPlaybackDialogType,
+                audioBoostLevel = audioBoostLevel,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
 
@@ -333,6 +339,7 @@ fun LeftPlaybackButtons(
     onControllerInteraction: () -> Unit,
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
     modifier: Modifier = Modifier,
+    audioBoostLevel: Int? = null,
 ) {
     Row(
         modifier = modifier.focusGroup(),
@@ -348,6 +355,16 @@ fun LeftPlaybackButtons(
             onControllerInteraction = onControllerInteraction,
             modifier = Modifier,
         )
+        audioBoostLevel?.let { level ->
+            AudioBoostButton(
+                level = level,
+                onClick = {
+                    onControllerInteraction.invoke()
+                    onClickPlaybackDialogType.invoke(PlaybackDialogType.AUDIO_BOOST)
+                },
+                onControllerInteraction = onControllerInteraction,
+            )
+        }
     }
 }
 
@@ -497,6 +514,41 @@ fun PlaybackButton(
                     MaterialTheme.colorScheme.onSurface
                 },
         )
+    }
+}
+
+/**
+ * Shows a small VU meter, lit while the audio boost is on and with the needle further for each level
+ */
+@Composable
+fun AudioBoostButton(
+    level: Int,
+    onClick: () -> Unit,
+    onControllerInteraction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(R.string.audio_boost)
+    Button(
+        onClick = onClick,
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor = AppColors.TransparentBlack25,
+                focusedContainerColor = MaterialTheme.colorScheme.border,
+            ),
+        contentPadding = PaddingValues(4.dp),
+        modifier =
+            modifier
+                .size(36.dp, 36.dp)
+                .semantics { contentDescription = description }
+                .onFocusChanged { onControllerInteraction.invoke() },
+    ) {
+        val color =
+            if (LocalTheme.current == AppThemeColors.OLED_BLACK) {
+                LocalContentColor.current
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        Canvas(Modifier.fillMaxSize()) { drawMiniVuMeter(level, color) }
     }
 }
 

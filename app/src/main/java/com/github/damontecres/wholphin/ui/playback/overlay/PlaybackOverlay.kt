@@ -94,6 +94,7 @@ fun PlaybackOverlay(
     trickplayUrlFor: (Int) -> String? = { null },
     onClickPlaylist: (BaseItem) -> Unit = {},
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    audioBoostLevel: Int? = null,
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
     // Will be used for preview/trick play images
@@ -206,6 +207,7 @@ fun PlaybackOverlay(
                         },
                         currentSegment = currentSegment,
                         onChangeState = onChangeState,
+                        audioBoostLevel = audioBoostLevel,
                         modifier =
                             Modifier
                                 .padding(bottom = 8.dp)

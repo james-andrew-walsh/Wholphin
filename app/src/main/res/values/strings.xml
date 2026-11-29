@@ -849,6 +849,32 @@
         <item>@string/ffmpeg_never</item>
     </string-array>
 
+    <string name="audio_boost">Audio boost</string>
+    <string name="audio_boost_unavailable">This sound track can\'t be boosted on this device</string>
+    <string name="audio_boost_meter">Dialogue</string>
+    <string name="audio_boost_original">Original</string>
+    <string name="audio_boost_boosted">Boosted</string>
+    <string name="audio_boost_off">Off</string>
+    <string name="audio_boost_1">Level 1</string>
+    <string name="audio_boost_2">Level 2</string>
+    <string name="audio_boost_3">Level 3</string>
+    <string-array name="audio_boost_options">
+        <item>@string/audio_boost_off</item>
+        <item>@string/audio_boost_1</item>
+        <item>@string/audio_boost_2</item>
+        <item>@string/audio_boost_3</item>
+    </string-array>
+    <string name="audio_boost_off_subtitle">Sound is played as it is</string>
+    <string name="audio_boost_1_subtitle">A gentle lift of quiet sound and dialogue, in stereo</string>
+    <string name="audio_boost_2_subtitle">Louder and more even, in stereo</string>
+    <string name="audio_boost_3_subtitle">The strongest, loud scenes are held back the most, in stereo</string>
+    <string-array name="audio_boost_options_subtitles">
+        <item>@string/audio_boost_off_subtitle</item>
+        <item>@string/audio_boost_1_subtitle</item>
+        <item>@string/audio_boost_2_subtitle</item>
+        <item>@string/audio_boost_3_subtitle</item>
+    </string-array>
+
     <string name="next_up_playback_end">At the end of playback</string>
     <string name="next_up_outro">During end credits/outro</string>
     <string name="next_up_never">Never</string>

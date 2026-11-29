@@ -267,7 +267,12 @@ class PlaybackViewModel
                     )
                 this.player = playerCreation.player
                 currentPlayer.update {
-                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
+                    PlayerInstance(
+                        playerCreation.player,
+                        playerBackend,
+                        playerCreation.assHandler,
+                        playerCreation.audioBoost,
+                    )
                 }
                 configurePlayer()
             }
@@ -1599,6 +1604,21 @@ class PlaybackViewModel
         ) {
             Timber.d("decoder: onAudioDisabled")
             updateCurrentPlayback { it?.copy(audioDecoder = null) }
+        }
+
+        /**
+         * Change the audio boost, for this playback and later ones
+         */
+        fun changeAudioBoost(level: Int) {
+            val audioBoost = currentPlayer.value?.audioBoost ?: return
+            if (audioBoost.setLevel(level)) {
+                // Whether to decode in the app is only decided when starting. This keeps the position,
+                // and is only needed once for a title whose sound is not decoded yet
+                Timber.i("Audio boost level %s, preparing again", level)
+                player.stop()
+                player.prepare()
+            }
+            viewModelScope.launchIO { userPreferencesService.setAudioBoost(level) }
         }
 
         private var subtitleDelaySaveJob: Job? = null
