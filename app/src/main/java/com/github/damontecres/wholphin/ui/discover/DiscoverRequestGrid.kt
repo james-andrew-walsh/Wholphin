@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import com.github.damontecres.wholphin.data.filter.browseTvFilters
 import com.github.damontecres.wholphin.data.filter.discoverMovieFilters
 import com.github.damontecres.wholphin.data.filter.discoverTvFilters
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.FilterOptionCache
 import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -81,6 +83,7 @@ class DiscoverRequestViewModel
         private val filterOptionCache: FilterOptionCache,
         private val keyValueService: KeyValueService,
         private val serverRepository: ServerRepository,
+        private val trailerLauncher: DiscoverTrailerLauncher,
         @Assisted val type: DiscoverRequestType,
         @Assisted startIndex: Int,
         @Assisted private val initialFilter: DiscoverFilter,
@@ -306,6 +309,11 @@ class DiscoverRequestViewModel
             }
         }
 
+        fun playTrailer(
+            context: Context,
+            item: DiscoverItem,
+        ) = trailerLauncher.play(viewModelScope, context, item)
+
         suspend fun getPossibleFilterValues(filter: DiscoverFilterBy<*>): List<FilterValueOption> =
             filterOptionCache.getFilterOptionValues(null, filter)
     }
@@ -422,6 +430,7 @@ fun DiscoverRequestGrid(
         ),
 ) {
     val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
     val canReset =
         persistKey != null &&
             (state.filter != DiscoverFilter() || state.sortAndDirection != DiscoverSortAndDirection())
@@ -468,7 +477,7 @@ fun DiscoverRequestGrid(
                     onClickItem = { index, item ->
                         viewModel.navigationManager.navigateTo(item.destination)
                     },
-                    onLongClickItem = { index, item -> },
+                    onLongClickItem = { _, item -> viewModel.playTrailer(context, item) },
                     onClickPlay = { _, _ -> },
                     letterPosition = { 0 },
                     gridFocusRequester = gridFocusRequester,

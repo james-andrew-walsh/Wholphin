@@ -546,6 +546,7 @@ fun SearchCombinedResults(
     onClickDiscover: (Int, DiscoverItem) -> Unit,
     positionCallback: (columns: Int, position: Int) -> Unit,
     modifier: Modifier = Modifier,
+    onLongClickDiscover: (Int, DiscoverItem) -> Unit = { _, _ -> },
 ) {
     when (result) {
         SearchResult.NoQuery -> {}
@@ -609,7 +610,7 @@ fun SearchCombinedResults(
                     items = result.items,
                     focusRequester = focusRequester,
                     onClickItem = onClickDiscover,
-                    onLongClickItem = { _, _ -> },
+                    onLongClickItem = onLongClickDiscover,
                     onPlayItem = { _, _ -> },
                     onClickPosition = onClickPosition,
                     positionCallback = positionCallback,

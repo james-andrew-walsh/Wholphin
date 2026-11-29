@@ -13,6 +13,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.components.Genre
@@ -29,7 +30,8 @@ class TvBrowseViewModel
         private val seerrService: SeerrService,
         navigationManager: NavigationManager,
         backdropService: BackdropService,
-    ) : BrowseViewModel(navigationManager, backdropService) {
+        trailerLauncher: DiscoverTrailerLauncher,
+    ) : BrowseViewModel(navigationManager, backdropService, trailerLauncher) {
         private val today = LocalDate.now()
         override val rows: List<BrowseRow> = tvBrowseRows(today)
         override val decades: List<BrowseDecade> = tvDecades(today)

@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -40,6 +42,7 @@ import com.github.damontecres.wholphin.data.model.QuickDetailsData
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.Genre
 import com.github.damontecres.wholphin.ui.components.HeaderUtils
@@ -78,6 +81,7 @@ private const val BACKDROP_DELAY_MS = 250L
 abstract class BrowseViewModel(
     val navigationManager: NavigationManager,
     private val backdropService: BackdropService,
+    private val trailerLauncher: DiscoverTrailerLauncher,
 ) : ViewModel() {
     abstract val rows: List<BrowseRow>
     abstract val decades: List<BrowseDecade>
@@ -169,6 +173,11 @@ abstract class BrowseViewModel(
         }
     }
 
+    fun playTrailer(
+        context: Context,
+        item: DiscoverItem,
+    ) = trailerLauncher.play(viewModelScope, context, item)
+
     fun updateBackdrop(item: DiscoverFocusedItem?) {
         viewModelScope.launchIO {
             if (item != null) {
@@ -219,6 +228,7 @@ fun BrowsePage(
     val rowItems by viewModel.rowItems.collectAsState()
     val genres by viewModel.genres.collectAsState()
     val ratingMap by viewModel.rating.collectAsState()
+    val context = LocalContext.current
 
     val decades =
         remember {
@@ -368,7 +378,10 @@ fun BrowsePage(
                                         position = RowColumn(rowIndex, index)
                                         viewModel.navigationManager.navigateTo(item.destination)
                                     },
-                                    onLongClickItem = { _, _ -> },
+                                    onLongClickItem = { index, item ->
+                                        position = RowColumn(rowIndex, index)
+                                        viewModel.playTrailer(context, item)
+                                    },
                                     onCardFocus = onRowFocus,
                                     focusRequester = focusRequesters[rowIndex],
                                     enableViewMore = true,

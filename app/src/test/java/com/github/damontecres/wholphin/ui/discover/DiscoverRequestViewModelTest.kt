@@ -183,6 +183,7 @@ class DiscoverRequestViewModelTest {
         filterOptionCache = mockk(relaxed = true),
         keyValueService = keyValueService,
         serverRepository = serverRepository,
+        trailerLauncher = mockk(relaxed = true),
         type = type,
         startIndex = 0,
         initialFilter = initialFilter,

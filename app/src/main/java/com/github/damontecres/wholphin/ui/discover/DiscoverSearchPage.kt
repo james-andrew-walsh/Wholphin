@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
@@ -34,6 +35,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,7 @@ import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.UserPreferencesService
@@ -72,11 +75,17 @@ class DiscoverSearchViewModel
         private val seerrService: SeerrService,
         val voiceInputManager: VoiceInputManager,
         val userPreferencesService: UserPreferencesService,
+        private val trailerLauncher: DiscoverTrailerLauncher,
     ) : ViewModel() {
         val seerrResults = MutableStateFlow<SearchResult>(SearchResult.NoQuery)
 
         private var searchJob: Job? = null
         var currentQuery: String = ""
+
+        fun playTrailer(
+            context: Context,
+            item: DiscoverItem,
+        ) = trailerLauncher.play(viewModelScope, context, item)
 
         fun search(query: String) {
             if (query == currentQuery) {
@@ -118,6 +127,7 @@ fun DiscoverSearchPage(
     modifier: Modifier = Modifier,
     viewModel: DiscoverSearchViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val seerrResults by viewModel.seerrResults.collectAsState()
@@ -255,6 +265,10 @@ fun DiscoverSearchPage(
             onPlayItem = { _, _ -> },
             onClickPosition = { position = it.column },
             onClickDiscover = onClickDiscover,
+            onLongClickDiscover = { index, item ->
+                position = index
+                viewModel.playTrailer(context, item)
+            },
             positionCallback = { columns, index ->
                 position = index
                 positionCallback.invoke(columns, index)

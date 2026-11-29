@@ -504,6 +504,9 @@
     <string name="local">Local</string>
     <string name="play_trailer">Play trailer</string>
     <string name="no_trailers">No trailers</string>
+    <string name="loading_trailer">Loading trailer…</string>
+    <string name="no_trailer_available">No trailer available</string>
+    <string name="trailer_load_failed">Couldn\'t load the trailer</string>
     <string name="trailer_unavailable">This trailer can\'t be played right now.</string>
     <string name="trailer_app_identity">YouTube didn\'t accept this app\'s identity, so trailers can\'t be played.</string>
     <string name="trailer_unsupported">The web component on this TV is too old to play trailers.</string>
