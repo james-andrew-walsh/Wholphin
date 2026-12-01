@@ -119,7 +119,12 @@ fun DiscoverItemCard(
                     SeerrAvailability.PENDING,
                     SeerrAvailability.PROCESSING,
                     -> {
-                        PendingIndicator(Modifier.align(Alignment.TopEnd))
+                        // Requested, but searched for and not found so far
+                        if (unavailable) {
+                            BlocklistedIndicator(Modifier.align(Alignment.TopEnd))
+                        } else {
+                            PendingIndicator(Modifier.align(Alignment.TopEnd))
+                        }
                     }
 
                     SeerrAvailability.PARTIALLY_AVAILABLE -> {

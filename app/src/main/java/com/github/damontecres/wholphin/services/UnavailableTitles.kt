@@ -1,8 +1,8 @@
 package com.github.damontecres.wholphin.services
 
 import com.github.damontecres.wholphin.BuildConfig
-import com.github.damontecres.wholphin.data.model.TitleKey
-import com.github.damontecres.wholphin.data.model.keys
+import com.github.damontecres.wholphin.data.model.TriedTitles
+import com.github.damontecres.wholphin.data.model.tried
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +22,7 @@ private val MIN_REFRESH_INTERVAL = 60.seconds
 private val REFRESH_INTERVAL = 5.minutes
 
 /**
- * The titles the queue service gave up on, for every page that shows posters
+ * The titles the queue service gave up on or can't find, for every page that shows posters
  *
  * The set stays as it was when the service can't be reached, so a brief outage doesn't take the
  * marks away. Without the service it stays empty and nothing shows.
@@ -34,8 +34,8 @@ class UnavailableTitles
         private val queueService: QueueService,
         private val seerrServerRepository: SeerrServerRepository,
     ) {
-        private val _titles = MutableStateFlow<Set<TitleKey>>(emptySet())
-        val titles: StateFlow<Set<TitleKey>> = _titles
+        private val _titles = MutableStateFlow(TriedTitles())
+        val titles: StateFlow<TriedTitles> = _titles
 
         private val mutex = Mutex()
         private var lastRefresh: TimeMark? = null
@@ -54,7 +54,7 @@ class UnavailableTitles
                 val last = lastRefresh
                 if (!force && last != null && last.elapsedNow() < MIN_REFRESH_INTERVAL) return
                 lastRefresh = TimeSource.Monotonic.markNow()
-                (queueService.unavailable() as? QueueResult.Success)?.let { _titles.value = it.value.keys() }
+                (queueService.unavailable() as? QueueResult.Success)?.let { _titles.value = it.value.tried() }
             }
         }
 
@@ -72,7 +72,7 @@ class UnavailableTitles
                     val changed = current != source
                     if (changed) {
                         source = current
-                        _titles.value = emptySet()
+                        _titles.value = TriedTitles()
                     }
                     if (current.first == null) return@collectLatest
                     var force = changed

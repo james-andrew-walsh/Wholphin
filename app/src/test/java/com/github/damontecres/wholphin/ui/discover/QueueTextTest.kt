@@ -6,6 +6,7 @@ import com.github.damontecres.wholphin.data.model.QueueRow
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.TitleKey
+import com.github.damontecres.wholphin.data.model.TriedTitles
 import com.github.damontecres.wholphin.data.model.formatCountdown
 import com.github.damontecres.wholphin.data.model.keyAfterRemoval
 import com.github.damontecres.wholphin.data.model.nextRemaining
@@ -150,7 +151,24 @@ class QueueNoticeTextTest {
 }
 
 class UnavailableBadgeTest {
-    private val unavailable = setOf(TitleKey(SeerrItemType.MOVIE, 10), TitleKey(SeerrItemType.TV, 20))
+    private val titles = setOf(TitleKey(SeerrItemType.MOVIE, 10), TitleKey(SeerrItemType.TV, 20))
+    private val unavailable = TriedTitles(unavailable = titles)
+    private val searched = TriedTitles(searched = titles)
+
+    @Test
+    fun `a requested title a search didn't find gets the X`() {
+        assertTrue(showsUnavailable(SeerrAvailability.PROCESSING, SeerrItemType.MOVIE, 10, searched))
+        assertTrue(showsUnavailable(SeerrAvailability.PROCESSING, SeerrItemType.TV, 20, searched))
+        assertFalse(showsUnavailable(SeerrAvailability.PROCESSING, SeerrItemType.TV, 10, searched))
+        assertFalse(showsUnavailable(SeerrAvailability.PROCESSING, SeerrItemType.MOVIE, 11, searched))
+    }
+
+    @Test
+    fun `searched for says nothing about a title that isn't being searched for`() {
+        (SeerrAvailability.entries - SeerrAvailability.PROCESSING + null).forEach {
+            assertFalse(it?.name, showsUnavailable(it, SeerrItemType.MOVIE, 10, searched))
+        }
+    }
 
     @Test
     fun `a title nobody has requested since gets the X`() {
@@ -184,7 +202,7 @@ class UnavailableBadgeTest {
         assertFalse(showsUnavailable(SeerrAvailability.UNKNOWN, null, 10, unavailable))
         assertFalse(showsUnavailable(SeerrAvailability.UNKNOWN, SeerrItemType.MOVIE, null, unavailable))
         assertFalse(showsUnavailable(SeerrAvailability.UNKNOWN, SeerrItemType.PERSON, 10, unavailable))
-        assertFalse(showsUnavailable(SeerrAvailability.UNKNOWN, SeerrItemType.MOVIE, 10, emptySet()))
+        assertFalse(showsUnavailable(SeerrAvailability.UNKNOWN, SeerrItemType.MOVIE, 10, TriedTitles()))
     }
 }
 

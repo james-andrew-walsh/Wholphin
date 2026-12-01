@@ -9,7 +9,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.data.model.TitleKey
+import com.github.damontecres.wholphin.data.model.TriedTitles
 import com.github.damontecres.wholphin.services.ImageUrlService
 import org.jellyfin.sdk.model.api.ItemFields
 
@@ -21,9 +21,9 @@ val LocalImageUrlService =
     staticCompositionLocalOf<ImageUrlService> { throw IllegalStateException("LocalImageUrlService not set") }
 
 /**
- * The titles the queue service gave up on, which the posters mark. Empty unless provided.
+ * The titles the queue service gave up on or can't find, which the posters mark. Empty unless provided.
  */
-val LocalUnavailableTitles = compositionLocalOf<Set<TitleKey>> { emptySet() }
+val LocalUnavailableTitles = compositionLocalOf { TriedTitles() }
 
 /**
  * Colors not associated with the theme
