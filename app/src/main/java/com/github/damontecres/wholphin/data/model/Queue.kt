@@ -169,9 +169,14 @@ data class UnavailableTitle(
     val at: Long? = null,
 )
 
+/**
+ * @param titles the ones the service gave up on
+ * @param searched the ones still wanted, which have been searched for and not found
+ */
 @Serializable
 data class UnavailableResponse(
     val titles: List<UnavailableTitle> = emptyList(),
+    val searched: List<UnavailableTitle> = emptyList(),
 )
 
 /**
@@ -221,35 +226,59 @@ data class TitleKey(
 )
 
 /**
- * The titles in a response, without any that don't say what they are
+ * The titles that were tried without getting them
+ *
+ * @param unavailable given up on, they can be requested again
+ * @param searched still requested, but nothing was found so far
  */
-fun UnavailableResponse.keys(): Set<TitleKey> =
-    titles
-        .mapNotNull { title ->
-            val type = SeerrItemType.fromString(title.mediaType)
-            val tmdbId = title.tmdbId
-            if ((type == SeerrItemType.MOVIE || type == SeerrItemType.TV) && tmdbId != null) {
-                TitleKey(type, tmdbId)
-            } else {
-                null
-            }
-        }.toSet()
+data class TriedTitles(
+    val unavailable: Set<TitleKey> = emptySet(),
+    val searched: Set<TitleKey> = emptySet(),
+)
 
 /**
- * Whether a poster gets the red X: nothing has been requested and the service gave up on it before
+ * The titles in a response, without any that don't say what they are
+ */
+fun UnavailableResponse.tried(): TriedTitles = TriedTitles(titles.keys(), searched.keys())
+
+private fun List<UnavailableTitle>.keys(): Set<TitleKey> =
+    mapNotNull { title ->
+        val type = SeerrItemType.fromString(title.mediaType)
+        val tmdbId = title.tmdbId
+        if ((type == SeerrItemType.MOVIE || type == SeerrItemType.TV) && tmdbId != null) {
+            TitleKey(type, tmdbId)
+        } else {
+            null
+        }
+    }.toSet()
+
+/**
+ * Whether a poster gets the red X: the service gave up on it and nothing has been requested since,
+ * or it's requested and a search didn't find it
  *
- * A new request makes it pending, which takes the X away without anything else having to happen.
+ * A new request takes the first away, and finding it the second, without anything else having to
+ * happen.
  */
 fun showsUnavailable(
     availability: SeerrAvailability?,
     type: SeerrItemType?,
     tmdbId: Int?,
-    unavailable: Set<TitleKey>,
+    tried: TriedTitles,
 ): Boolean {
-    val notRequested =
-        availability == null || availability == SeerrAvailability.UNKNOWN || availability == SeerrAvailability.DELETED
-    if (!notRequested || type == null || tmdbId == null) return false
-    return TitleKey(type, tmdbId) in unavailable
+    if (type == null || tmdbId == null) return false
+    val titles =
+        when (availability) {
+            SeerrAvailability.UNKNOWN, SeerrAvailability.DELETED, null -> tried.unavailable
+
+            SeerrAvailability.PROCESSING -> tried.searched
+
+            SeerrAvailability.PENDING,
+            SeerrAvailability.PARTIALLY_AVAILABLE,
+            SeerrAvailability.AVAILABLE,
+            SeerrAvailability.BLOCKLISTED,
+            -> return false
+        }
+    return TitleKey(type, tmdbId) in titles
 }
 
 /**

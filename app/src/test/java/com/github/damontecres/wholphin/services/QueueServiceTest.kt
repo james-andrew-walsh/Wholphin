@@ -16,7 +16,7 @@ import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.SeerrServer
 import com.github.damontecres.wholphin.data.model.TitleKey
 import com.github.damontecres.wholphin.data.model.UnavailableResponse
-import com.github.damontecres.wholphin.data.model.keys
+import com.github.damontecres.wholphin.data.model.tried
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
@@ -316,8 +316,19 @@ class QueueResponseTest {
         assertEquals(1700000000L, response.titles[0].at)
         assertEquals(
             setOf(TitleKey(SeerrItemType.MOVIE, 55), TitleKey(SeerrItemType.TV, 55)),
-            response.keys(),
+            response.tried().unavailable,
         )
+        assertEquals(emptySet<TitleKey>(), response.tried().searched)
+    }
+
+    @Test
+    fun `reads the titles a search didn't find`() {
+        val body = """{"titles": [], "searched": [{"media_type": "movie", "tmdb_id": 7, "at": 1700000000}, {"tmdb_id": 8}]}"""
+        val result = parseQueueResponse<UnavailableResponse>(200, body)
+
+        val tried = (result as QueueResult.Success).value.tried()
+        assertEquals(setOf(TitleKey(SeerrItemType.MOVIE, 7)), tried.searched)
+        assertEquals(emptySet<TitleKey>(), tried.unavailable)
     }
 
     @Test
