@@ -47,6 +47,7 @@ import com.github.damontecres.wholphin.ui.discover.DiscoverPage
 import com.github.damontecres.wholphin.ui.discover.DiscoverRequestGrid
 import com.github.damontecres.wholphin.ui.discover.DownloadDetailPage
 import com.github.damontecres.wholphin.ui.discover.DownloadsPage
+import com.github.damontecres.wholphin.ui.discover.LibrarySizesPage
 import com.github.damontecres.wholphin.ui.discover.QueuePage
 import com.github.damontecres.wholphin.ui.discover.StatsPage
 import com.github.damontecres.wholphin.ui.discover.TriedPage
@@ -438,6 +439,11 @@ fun DestinationContent(
         Destination.Stats -> {
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             StatsPage(modifier = modifier)
+        }
+
+        is Destination.LibrarySizes -> {
+            LaunchedEffect(Unit) { onClearBackdrop.invoke() }
+            LibrarySizesPage(type = destination.type, modifier = modifier)
         }
 
         is Destination.DownloadDetail -> {

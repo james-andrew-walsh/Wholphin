@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +40,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.DiskShares
@@ -45,12 +52,14 @@ import com.github.damontecres.wholphin.data.model.StatsUpdated
 import com.github.damontecres.wholphin.data.model.diskShares
 import com.github.damontecres.wholphin.data.model.formatLibrarySize
 import com.github.damontecres.wholphin.data.model.statsUpdated
+import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.QueueResult
 import com.github.damontecres.wholphin.services.QueueService
 import com.github.damontecres.wholphin.ui.components.GridTitle
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -61,6 +70,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.text.NumberFormat
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
@@ -81,6 +91,7 @@ class StatsViewModel
     @Inject
     constructor(
         private val queueService: QueueService,
+        private val navigationManager: NavigationManager,
     ) : ViewModel() {
         private val _state = MutableStateFlow(StatsState())
         val state: StateFlow<StatsState> = _state
@@ -93,6 +104,13 @@ class StatsViewModel
             viewModelScope.launchIO {
                 queueService.libraryChanges.drop(1).collect { refresh() }
             }
+        }
+
+        /**
+         * Show what takes up the space, movies or series
+         */
+        fun openSizes(type: BaseItemKind) {
+            navigationManager.navigateTo(Destination.LibrarySizes(type))
         }
 
         fun retry() {
@@ -165,6 +183,7 @@ fun StatsPage(
                 stats = stats.data,
                 refreshFailed = state.refreshFailed,
                 onRefresh = viewModel::retry,
+                onClickSizes = viewModel::openSizes,
                 modifier = modifier,
             )
         }
@@ -176,11 +195,14 @@ private fun StatsContent(
     stats: LibraryStats,
     refreshFailed: Boolean,
     onRefresh: () -> Unit,
+    onClickSizes: (BaseItemKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusRequester = remember { FocusRequester() }
-    // The only thing on the page that takes focus, so the remote has somewhere to land
-    LaunchedEffect(Unit) { focusRequester.tryRequestFocus("stats") }
+    val moviesFocus = remember { FocusRequester() }
+    val showsFocus = remember { FocusRequester() }
+    // Coming back from a list lands on the tile it was opened from
+    var showsFocused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { (if (showsFocused) showsFocus else moviesFocus).tryRequestFocus("stats") }
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val unknown = stringResource(R.string.stats_unknown)
     val colors = statsColors()
@@ -211,7 +233,14 @@ private fun StatsContent(
                             pluralStringResource(R.plurals.stats_movie_count, it, numbers.format(it))
                         } ?: unknown,
                     lines = listOfNotNull(formatLibrarySize(movies?.bytes)),
-                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        showsFocused = false
+                        onClickSizes.invoke(BaseItemKind.MOVIE)
+                    },
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .focusRequester(moviesFocus),
                 )
                 val shows = stats.shows
                 StatsTile(
@@ -228,7 +257,14 @@ private fun StatsContent(
                             },
                             formatLibrarySize(shows?.bytes),
                         ),
-                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        showsFocused = true
+                        onClickSizes.invoke(BaseItemKind.SERIES)
+                    },
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .focusRequester(showsFocus),
                 )
                 val free = formatLibrarySize(stats.disk?.freeBytes)
                 val total = formatLibrarySize(stats.disk?.totalBytes)
@@ -270,7 +306,6 @@ private fun StatsContent(
             TextButton(
                 stringRes = R.string.stats_refresh,
                 onClick = onRefresh,
-                modifier = Modifier.focusRequester(focusRequester),
             )
         }
     }
@@ -296,8 +331,49 @@ internal fun statsColors(neutral: Color = MaterialTheme.colorScheme.onBackground
         free = neutral.copy(alpha = 0.18f),
     )
 
+/**
+ * @param onClick null for a tile that only says something, which doesn't take focus
+ */
 @Composable
 private fun StatsTile(
+    label: String,
+    color: Color,
+    headline: String,
+    lines: List<String>,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val container = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    if (onClick == null) {
+        StatsTileContent(label, color, headline, lines, modifier.clip(shape).background(container))
+        return
+    }
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor = container,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedContentColor = MaterialTheme.colorScheme.onSurface,
+                pressedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                pressedContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        border =
+            ClickableSurfaceDefaults.border(
+                focusedBorder = Border(BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface), shape = shape),
+            ),
+        modifier = modifier,
+    ) {
+        StatsTileContent(label, color, headline, lines, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun StatsTileContent(
     label: String,
     color: Color,
     headline: String,
@@ -306,11 +382,7 @@ private fun StatsTile(
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .padding(20.dp),
+        modifier = modifier.padding(20.dp),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
