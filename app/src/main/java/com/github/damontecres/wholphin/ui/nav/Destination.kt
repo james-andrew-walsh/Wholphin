@@ -188,6 +188,14 @@ sealed class Destination(
     data object Stats : Destination(false)
 
     /**
+     * @param type movies, or series
+     */
+    @Serializable
+    data class LibrarySizes(
+        val type: BaseItemKind,
+    ) : Destination(false)
+
+    /**
      * @param downloadId the download client's ID from Seerr's queue
      * @param progress what Seerr said when the page was opened, shown until there is something better
      */

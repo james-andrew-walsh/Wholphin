@@ -2,11 +2,13 @@ package com.github.damontecres.wholphin.data.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import java.util.UUID
 
 // What the queue service sends for a delete from the library and for the Stats page. A part that the
 // service couldn't read is null, and so is any number it didn't have, so the page shows what it can.
@@ -68,6 +70,36 @@ data class LibraryStats(
     val disk: DiskStats? = null,
     val updated: String? = null,
 )
+
+/**
+ * A movie, or a show with all of its episodes
+ *
+ * @param id the Jellyfin item, without one it can't be opened or deleted
+ * @param episodes how many have files, null for a movie
+ */
+@Serializable
+data class LibrarySizeItem(
+    val id: String = "",
+    val name: String = "",
+    val year: Int? = null,
+    val episodes: Int? = null,
+    val bytes: Long = 0,
+) {
+    val itemId: UUID? get() = id.toUUIDOrNull()
+}
+
+/**
+ * @param items the largest first
+ */
+@Serializable
+data class LibrarySizes(
+    val items: List<LibrarySizeItem> = emptyList(),
+) {
+    /**
+     * The items which say what they are, each once
+     */
+    fun valid(): List<LibrarySizeItem> = items.filter { it.itemId != null }.distinctBy { it.id }
+}
 
 /**
  * The shares of the disk for the bar, each from 0 to 1, in the order movies, TV, everything else,

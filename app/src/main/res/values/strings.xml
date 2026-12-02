@@ -707,6 +707,8 @@
     <string name="stats_updated_at">Updated %1$s</string>
     <string name="stats_load_error">Couldn\'t load the stats</string>
     <string name="stats_refresh">Refresh</string>
+    <string name="stats_sizes_load_error">Couldn\'t load the list</string>
+    <string name="stats_sizes_empty">Nothing here takes up space</string>
     <string name="request_4k">Request in 4K</string>
     <string name="software_decoding_av1">AV1 software decoding</string>
     <string name="upgrade_mpv_toast">MPV is now the default player except for HDR.\nYou can change this in settings.</string>

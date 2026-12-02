@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.services
 import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.LibraryDeleteResponse
+import com.github.damontecres.wholphin.data.model.LibrarySizes
 import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.QueueAckResponse
 import com.github.damontecres.wholphin.data.model.QueueNotices
@@ -34,6 +35,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.jellyfin.sdk.model.api.BaseItemKind
 import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
@@ -263,6 +265,14 @@ class QueueService
                 _latestStats.value = result.value
             }
             return result
+        }
+
+        /**
+         * Every movie, or every show for [BaseItemKind.SERIES], the largest first
+         */
+        suspend fun librarySizes(type: BaseItemKind): QueueResult<LibrarySizes> {
+            val path = if (type == BaseItemKind.SERIES) "v1/stats/shows" else "v1/stats/movies"
+            return call(path, null) { code, body -> parseQueueResponse(code, body) }
         }
 
         /**

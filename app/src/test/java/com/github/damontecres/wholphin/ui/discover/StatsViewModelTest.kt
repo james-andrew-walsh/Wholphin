@@ -2,8 +2,10 @@ package com.github.damontecres.wholphin.ui.discover
 
 import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.MovieStats
+import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.QueueResult
 import com.github.damontecres.wholphin.services.QueueService
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
@@ -12,11 +14,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +34,7 @@ private fun stats(movies: Int) = LibraryStats(movies = MovieStats(count = movies
 class StatsViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val queueService = mockk<QueueService>()
+    private val navigationManager = mockk<NavigationManager>(relaxed = true)
     private val libraryChanges = MutableStateFlow(0)
 
     @Before
@@ -47,7 +52,7 @@ class StatsViewModelTest {
     fun `each refresh asks the service and replaces the last reading`() =
         runTest(testDispatcher) {
             coEvery { queueService.stats() } returnsMany listOf(QueueResult.Success(stats(277)), QueueResult.Success(stats(276)))
-            val viewModel = StatsViewModel(queueService)
+            val viewModel = StatsViewModel(queueService, navigationManager)
 
             viewModel.refresh()
             assertEquals(DataLoadingState.Success(stats(277)), viewModel.state.value.stats)
@@ -63,7 +68,7 @@ class StatsViewModelTest {
     fun `a delete from the library fetches the stats again`() =
         runTest(testDispatcher) {
             coEvery { queueService.stats() } returnsMany listOf(QueueResult.Success(stats(277)), QueueResult.Success(stats(276)))
-            val viewModel = StatsViewModel(queueService)
+            val viewModel = StatsViewModel(queueService, navigationManager)
             viewModel.refresh()
             advanceUntilIdle()
             coVerify(exactly = 1) { queueService.stats() }
@@ -76,10 +81,18 @@ class StatsViewModelTest {
         }
 
     @Test
+    fun `a tile opens its list`() =
+        runTest(testDispatcher) {
+            StatsViewModel(queueService, navigationManager).openSizes(BaseItemKind.SERIES)
+
+            verify { navigationManager.navigateTo(Destination.LibrarySizes(BaseItemKind.SERIES)) }
+        }
+
+    @Test
     fun `a refresh that fails says the reading is old`() =
         runTest(testDispatcher) {
             coEvery { queueService.stats() } returnsMany listOf(QueueResult.Success(stats(277)), QueueResult.Failure())
-            val viewModel = StatsViewModel(queueService)
+            val viewModel = StatsViewModel(queueService, navigationManager)
 
             viewModel.refresh()
             viewModel.refresh()
