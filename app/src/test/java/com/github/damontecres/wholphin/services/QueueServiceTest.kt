@@ -672,12 +672,67 @@ class QueueServiceTest {
             body = """{"error": "not_configured"}"""
             service.checkLibrary()
             assertFalse(service.libraryAvailable.value)
+        }
 
+    @Test
+    fun `a check with no answer keeps the last one until several in a row`() =
+        runTest(testDispatcher) {
+            body = """{"disk": {"freeBytes": 1, "totalBytes": 9}}"""
+            service.checkLibrary()
+            val stats = service.latestStats.value
+
+            // Too slow for the call's timeout, or an error that may pass
+            failure = IOException("Made up timeout")
+            repeat(LIBRARY_MISSED_CHECKS_TO_HIDE - 2) { service.checkLibrary() }
+            failure = null
+            code = 500
+            body = """{"error": "upstream"}"""
+            service.checkLibrary()
+            assertTrue(service.libraryAvailable.value)
+            assertEquals(stats, service.latestStats.value)
+
+            // An answer starts the count again
             code = 200
-            body = "{}"
-            failure = IOException("Made up")
+            body = """{"disk": {"freeBytes": 2, "totalBytes": 9}}"""
+            service.checkLibrary()
+            failure = IOException("Made up timeout")
+            repeat(LIBRARY_MISSED_CHECKS_TO_HIDE - 1) { service.checkLibrary() }
+            assertTrue(service.libraryAvailable.value)
+            assertEquals(2L, service.latestStats.value?.disk?.freeBytes)
+
             service.checkLibrary()
             assertFalse(service.libraryAvailable.value)
+        }
+
+    @Test
+    fun `a missed check is tried again after a minute, with the storage still shown`() =
+        runTest(testDispatcher) {
+            assumeTrue(BuildConfig.STATS_PAGE_ENABLED)
+            every { user.id } returns UUID.randomUUID()
+            every { serverRepository.currentUserFlow } returns flowOf(user)
+
+            fun reads() = requests.count { it.url.encodedPath == "/v1/stats" }
+            body = """{"disk": {"freeBytes": 1, "totalBytes": 9}}"""
+            val job = launch { service.keepLibraryChecked() }
+            runCurrent()
+
+            failure = IOException("Made up timeout")
+            advanceTimeBy(5.minutes + 1.seconds)
+            runCurrent()
+            assertEquals(2, reads())
+            assertTrue(service.libraryAvailable.value)
+
+            failure = null
+            advanceTimeBy(1.minutes + 1.seconds)
+            runCurrent()
+            assertEquals(3, reads())
+            assertTrue(service.libraryAvailable.value)
+
+            // Back to the usual interval
+            advanceTimeBy(1.minutes + 1.seconds)
+            runCurrent()
+            assertEquals(3, reads())
+            job.cancel()
         }
 
     @Test

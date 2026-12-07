@@ -59,6 +59,13 @@ private val LIBRARY_DELETE_TIMEOUT = 60.seconds
 private val LIBRARY_CHECK_INTERVAL = 5.minutes
 private val LIBRARY_RECHECK_INTERVAL = 1.minutes
 
+// Checks in a row without an answer before the library counts as gone. One slow answer from a busy
+// server mustn't hide the drawer's storage bar (2026-12-06).
+internal const val LIBRARY_MISSED_CHECKS_TO_HIDE = 3
+
+private const val HTTP_SERVICE_UNAVAILABLE = 503
+private const val ERROR_NOT_CONFIGURED = "not_configured"
+
 /**
  * What came back from the queue service
  */
@@ -172,8 +179,9 @@ class QueueService
         private val _libraryAvailable = MutableStateFlow(false)
 
         /**
-         * Whether the service answered for the library, its Stats, at the last check. Delete and the
-         * Stats page only show while it does, so an older service without them hides both.
+         * Whether the service answered for the library, its Stats, at the last check that got an
+         * answer, for up to [LIBRARY_MISSED_CHECKS_TO_HIDE] checks without one. Delete and the Stats
+         * page only show while it does, so an older service without them hides both.
          */
         val libraryAvailable: StateFlow<Boolean> = _libraryAvailable
 
@@ -258,13 +266,23 @@ class QueueService
         /**
          * How big the library is and how much space is free
          */
-        suspend fun stats(): QueueResult<LibraryStats> {
-            val result = call("v1/stats", null) { code, body -> parseQueueResponse<LibraryStats>(code, body) }
+        suspend fun stats(): QueueResult<LibraryStats> = readStats().first
+
+        /**
+         * @return the result, and the HTTP status if the service answered at all
+         */
+        private suspend fun readStats(): Pair<QueueResult<LibraryStats>, Int?> {
+            var status: Int? = null
+            val result =
+                call("v1/stats", null) { code, body ->
+                    status = code
+                    parseQueueResponse<LibraryStats>(code, body)
+                }
             if (result is QueueResult.Success) {
                 _libraryAvailable.value = true
                 _latestStats.value = result.value
             }
-            return result
+            return result to status
         }
 
         /**
@@ -275,11 +293,34 @@ class QueueService
             return call(path, null) { code, body -> parseQueueResponse(code, body) }
         }
 
+        // Checks in a row that got no usable answer, only touched by the check
+        private var missedChecks = 0
+
         /**
-         * Check whether the library endpoints answer, see [libraryAvailable]
+         * Check whether the library endpoints answer, see [libraryAvailable]. A service without them
+         * hides the library at once. A check with no answer, or an error that may pass, keeps the
+         * last answer until [LIBRARY_MISSED_CHECKS_TO_HIDE] in a row.
          */
         suspend fun checkLibrary() {
-            _libraryAvailable.value = stats() is QueueResult.Success
+            val (result, status) = readStats()
+            val notThere =
+                status == HTTP_NOT_FOUND ||
+                    (status == HTTP_SERVICE_UNAVAILABLE && (result as? QueueResult.Failure)?.error == ERROR_NOT_CONFIGURED)
+            when {
+                result is QueueResult.Success -> {
+                    missedChecks = 0
+                }
+
+                notThere -> {
+                    missedChecks = 0
+                    _libraryAvailable.value = false
+                }
+
+                else -> {
+                    missedChecks++
+                    if (missedChecks >= LIBRARY_MISSED_CHECKS_TO_HIDE) _libraryAvailable.value = false
+                }
+            }
         }
 
         /**
@@ -307,11 +348,14 @@ class QueueService
                         librarySource = current
                         _libraryAvailable.value = false
                         _latestStats.value = null
+                        missedChecks = 0
                     }
                     if (current.first == null || current.second == null) return@collectLatest
                     while (true) {
                         checkLibrary()
-                        val interval = if (_libraryAvailable.value) LIBRARY_CHECK_INTERVAL else LIBRARY_RECHECK_INTERVAL
+                        // Sooner after a missed check, even while the last answer is still shown
+                        val interval =
+                            if (_libraryAvailable.value && missedChecks == 0) LIBRARY_CHECK_INTERVAL else LIBRARY_RECHECK_INTERVAL
                         withTimeoutOrNull(interval) { libraryCheckRequests.receive() }
                     }
                 }
