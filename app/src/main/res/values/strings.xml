@@ -724,7 +724,15 @@
     <string name="move_in_progress_line">Moving %1$s to %2$s…</string>
     <string name="move_error_no_space">There isn\'t enough space there</string>
     <string name="move_error_busy">It\'s already being moved or deleted</string>
-    <string name="move_error_unmanaged">Radarr or Sonarr doesn\'t have it, so it can\'t be moved</string>
+    <string name="move_error_unmanaged">It isn\'t in a folder of its own, so it can\'t be moved</string>
+    <string name="move_failed_because">Couldn\'t move %1$s: %2$s</string>
+    <string name="move_failure_not_allowed">the NAS wouldn\'t let it remove the original</string>
+    <string name="move_failure_remove_failed">copied, but the original couldn\'t be removed</string>
+    <string name="move_failure_copy">the copy didn\'t come out right, so the original stayed</string>
+    <string name="move_failure_destination_exists">a folder with that name is already there</string>
+    <string name="move_failure_not_in_library">Jellyfin didn\'t find it in its new place</string>
+    <string name="move_failure_timeout">it took too long</string>
+    <string name="move_failure_unknown">something went wrong</string>
     <string name="move_error_not_configured">Moving isn\'t set up on the server</string>
     <string name="move_error_unknown">Couldn\'t move it</string>
     <string name="request_4k">Request in 4K</string>

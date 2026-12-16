@@ -370,7 +370,9 @@ class QueueService
          */
         suspend fun librarySizes(type: BaseItemKind): QueueResult<LibrarySizes> {
             val path = if (type == BaseItemKind.SERIES) "v1/stats/shows" else "v1/stats/movies"
-            return call(path, null) { code, body -> parseQueueResponse(code, body) }
+            // The slow client: the first read of the shows list goes through every episode, which
+            // took 17 s on the NAS (2026-12-16)
+            return call(path, null, deleteClient) { code, body -> parseQueueResponse(code, body) }
         }
 
         // Checks in a row that got no usable answer, only touched by the check

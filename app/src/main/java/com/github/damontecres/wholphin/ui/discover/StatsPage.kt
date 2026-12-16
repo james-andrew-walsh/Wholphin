@@ -59,6 +59,7 @@ import com.github.damontecres.wholphin.data.model.statsUpdated
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.QueueResult
 import com.github.damontecres.wholphin.services.QueueService
+import com.github.damontecres.wholphin.services.moveFailureMessage
 import com.github.damontecres.wholphin.ui.components.GridTitle
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.TextButton
@@ -199,7 +200,7 @@ fun StatsPage(
         is DataLoadingState.Success<LibraryStats> -> {
             StatsContent(
                 stats = stats.data,
-                moving = moves.filter { it.open },
+                moves = moves,
                 refreshFailed = state.refreshFailed,
                 onRefresh = viewModel::retry,
                 onClickSizes = viewModel::openSizes,
@@ -212,7 +213,7 @@ fun StatsPage(
 @Composable
 private fun StatsContent(
     stats: LibraryStats,
-    moving: List<LibraryMove>,
+    moves: List<LibraryMove>,
     refreshFailed: Boolean,
     onRefresh: () -> Unit,
     onClickSizes: (BaseItemKind) -> Unit,
@@ -297,9 +298,9 @@ private fun StatsContent(
                 )
             }
             DiskBar(stats = stats, colors = colors)
-            moving.forEach { move ->
+            shownMoves(moves).forEach { move ->
                 Text(
-                    text = stringResource(R.string.move_in_progress_line, titleWithYear(move.name, move.year), move.to.orEmpty()),
+                    text = moveLine(move),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -576,4 +577,21 @@ private fun LegendDot(color: Color) {
             .clip(CircleShape)
             .background(color),
     )
+}
+
+// Moves the Stats page lists: those still going, then the latest that ended today
+private const val SHOWN_MOVES = 4
+
+private fun shownMoves(moves: List<LibraryMove>): List<LibraryMove> =
+    (moves.filter { it.open } + moves.filter { !it.open }.sortedByDescending { it.id }).take(SHOWN_MOVES)
+
+@Composable
+private fun moveLine(move: LibraryMove): String {
+    val title = titleWithYear(move.name, move.year)
+    val to = move.to.orEmpty()
+    return when {
+        move.open -> stringResource(R.string.move_in_progress_line, title, to)
+        move.state == "done" -> stringResource(R.string.move_done, title, to)
+        else -> stringResource(R.string.move_failed_because, title, stringResource(moveFailureMessage(move.error)))
+    }
 }

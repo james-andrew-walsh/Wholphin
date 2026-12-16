@@ -27,6 +27,22 @@ fun moveErrorMessage(code: String?): Int =
     }
 
 /**
+ * Why a move that was under way didn't finish
+ */
+@StringRes
+fun moveFailureMessage(code: String?): Int =
+    when (code) {
+        "no_space" -> R.string.move_error_no_space
+        "not_allowed" -> R.string.move_failure_not_allowed
+        "remove_failed" -> R.string.move_failure_remove_failed
+        "copy_failed", "copy_mismatch" -> R.string.move_failure_copy
+        "destination_exists" -> R.string.move_failure_destination_exists
+        "not_in_library" -> R.string.move_failure_not_in_library
+        "move_timeout" -> R.string.move_failure_timeout
+        else -> R.string.move_failure_unknown
+    }
+
+/**
  * Ask the service to move a movie or show, and say how that went
  *
  * @param title for the messages
