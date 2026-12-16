@@ -583,13 +583,17 @@ private fun LegendDot(color: Color) {
 private const val SHOWN_MOVES = 4
 
 private fun shownMoves(moves: List<LibraryMove>): List<LibraryMove> =
-    (moves.filter { it.open } + moves.filter { !it.open }.sortedByDescending { it.id }).take(SHOWN_MOVES)
+    (
+        moves.filter { it.open }.sortedWith(compareBy({ it.state == "queued" }, { it.id })) +
+            moves.filter { !it.open }.sortedByDescending { it.id }
+    ).take(SHOWN_MOVES)
 
 @Composable
 private fun moveLine(move: LibraryMove): String {
     val title = titleWithYear(move.name, move.year)
     val to = move.to.orEmpty()
     return when {
+        move.state == "queued" -> stringResource(R.string.move_queued_line, title, to)
         move.open -> stringResource(R.string.move_in_progress_line, title, to)
         move.state == "done" -> stringResource(R.string.move_done, title, to)
         else -> stringResource(R.string.move_failed_because, title, stringResource(moveFailureMessage(move.error)))

@@ -722,6 +722,9 @@
     <string name="move_failed">Couldn\'t move %1$s</string>
     <string name="move_in_progress">Moving to %1$s…</string>
     <string name="move_in_progress_line">Moving %1$s to %2$s…</string>
+    <!-- Moves run one at a time; the others wait their turn -->
+    <string name="move_queued">Waiting to move to %1$s</string>
+    <string name="move_queued_line">Waiting to move %1$s to %2$s</string>
     <string name="move_error_no_space">There isn\'t enough space there</string>
     <string name="move_error_busy">It\'s already being moved or deleted</string>
     <string name="move_error_unmanaged">It isn\'t in a folder of its own, so it can\'t be moved</string>

@@ -111,6 +111,7 @@ fun LocationButton(
     val move = moves.lastOrNull { it.isFor(itemId) } ?: here.move
     val label =
         when {
+            move?.state == "queued" -> stringResource(R.string.move_queued, move.to.orEmpty())
             move?.open == true -> stringResource(R.string.move_in_progress, move.to.orEmpty())
             move?.state == "done" -> move.to
             else -> here.location

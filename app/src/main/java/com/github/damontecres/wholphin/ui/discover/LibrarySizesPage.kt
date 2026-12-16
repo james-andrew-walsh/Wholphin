@@ -486,7 +486,10 @@ private fun LibrarySizeRow(
                 if (showLocation) {
                     Text(
                         text =
-                            move?.let { stringResource(R.string.move_in_progress, it.to.orEmpty()) }
+                            move?.let {
+                                val label = if (it.state == "queued") R.string.move_queued else R.string.move_in_progress
+                                stringResource(label, it.to.orEmpty())
+                            }
                                 ?: item.location.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
