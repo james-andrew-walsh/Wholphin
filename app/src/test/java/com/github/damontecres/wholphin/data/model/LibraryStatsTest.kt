@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.data.model
 
 import com.github.damontecres.wholphin.services.QueueResult
+import com.github.damontecres.wholphin.services.parseMoveResponse
 import com.github.damontecres.wholphin.services.parseQueueResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -10,6 +11,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
+import java.util.UUID
 
 private const val GB = 1024L * 1024 * 1024
 private const val TB = 1024 * GB
@@ -176,5 +178,95 @@ class LibraryStatsTest {
         assertNull(statsUpdated("yesterday"))
         assertNotNull(statsUpdated("2026-11-28T22:00:00.123Z"))
         assertTrue(statsUpdated("2026-11-28T22:00:00Z", Instant.parse("2026-11-28T23:00:00Z")) is StatsUpdated.At)
+    }
+
+    @Test
+    fun `reads each location and where each title is`() {
+        val stats =
+            (
+                parseQueueResponse<LibraryStats>(
+                    200,
+                    """
+                    {
+                      "disk": {"freeBytes": 3, "totalBytes": 30},
+                      "locations": [
+                        {"name": "Ourflix", "freeBytes": 1, "totalBytes": 20, "movieBytes": 5, "showBytes": 4},
+                        {"name": "Ourflix2", "freeBytes": 2, "totalBytes": 10, "movieBytes": null, "showBytes": 1}
+                      ]
+                    }
+                    """.trimIndent(),
+                ) as QueueResult.Success
+            ).value
+        assertEquals(
+            listOf(StorageLocation("Ourflix", 1, 20, 5, 4), StorageLocation("Ourflix2", 2, 10, null, 1)),
+            stats.locations,
+        )
+        val sizes =
+            (
+                parseQueueResponse<LibrarySizes>(
+                    200,
+                    """{"items": [{"id": "00000000000000000000000000000001", "name": "A", "bytes": 1, "location": "Ourflix2"},
+                       {"id": "00000000000000000000000000000002", "name": "B", "bytes": 1}]}""",
+                ) as QueueResult.Success
+            ).value
+        assertEquals(listOf("Ourflix2", null), sizes.items.map { it.location })
+    }
+
+    @Test
+    fun `an older service has no locations`() {
+        val stats = (parseQueueResponse<LibraryStats>(200, """{"disk": {"freeBytes": 1, "totalBytes": 2}}""") as QueueResult.Success).value
+        assertEquals(emptyList<StorageLocation>(), stats.locations)
+    }
+
+    @Test
+    fun `a location's bar is of its own disk`() {
+        val shares = StorageLocation("Ourflix2", freeBytes = 50, totalBytes = 100, movieBytes = 20, showBytes = 10).diskShares()
+        assertNotNull(shares)
+        assertEquals(0.2f, shares!!.movies, 0.0001f)
+        assertEquals(0.1f, shares.shows, 0.0001f)
+        assertEquals(0.2f, shares.other, 0.0001f)
+        assertEquals(0.5f, shares.free, 0.0001f)
+        assertNull(StorageLocation("USB").diskShares())
+        assertNull(StorageLocation("USB", freeBytes = 5, totalBytes = 4).diskShares())
+    }
+
+    @Test
+    fun `destinations are every other location with its free space`() {
+        val locations = listOf(StorageLocation("Ourflix", freeBytes = 1), StorageLocation("Ourflix2", freeBytes = 2))
+        assertEquals(
+            listOf(MoveDestination("Ourflix2", 2), MoveDestination("USB", null)),
+            moveDestinations("Ourflix", listOf("Ourflix", "Ourflix2", "USB", "Ourflix2", ""), locations),
+        )
+        assertEquals(2, moveDestinations(null, listOf("Ourflix", "Ourflix2"), locations).size)
+    }
+
+    @Test
+    fun `a move is for the item before and after it`() {
+        val before = UUID.fromString("00000000-0000-0000-0000-000000000001")
+        val after = UUID.fromString("00000000-0000-0000-0000-000000000002")
+        val move =
+            LibraryMove(id = 1, itemId = "00000000000000000000000000000001", newItemId = "00000000000000000000000000000002", state = "done")
+        assertTrue(move.isFor(before))
+        assertTrue(move.isFor(after))
+        assertTrue(!move.isFor(UUID.fromString("00000000-0000-0000-0000-000000000003")))
+        assertTrue(!move.open)
+        assertTrue(LibraryMove(state = "scanning").open)
+    }
+
+    @Test
+    fun `ended moves are the ones open before and not now`() {
+        val before = listOf(LibraryMove(id = 1, state = "moving"), LibraryMove(id = 2, state = "queued"), LibraryMove(id = 3, state = "done"))
+        val after = listOf(LibraryMove(id = 1, state = "done"), LibraryMove(id = 2, state = "moving"), LibraryMove(id = 3, state = "done"),
+            LibraryMove(id = 4, state = "failed"))
+        assertEquals(listOf(1), endedMoves(before, after).map { it.id })
+        assertEquals(emptyList<LibraryMove>(), endedMoves(emptyList(), after))
+    }
+
+    @Test
+    fun `a queued move is a success`() {
+        val result = parseMoveResponse(202, """{"move": {"id": 7, "state": "queued", "to": "Ourflix2"}}""")
+        assertEquals(LibraryMove(id = 7, state = "queued", to = "Ourflix2"), (result as QueueResult.Success).value.move)
+        val refused = parseMoveResponse(409, """{"error": "no_space"}""")
+        assertEquals("no_space", (refused as QueueResult.Failure).error)
     }
 }

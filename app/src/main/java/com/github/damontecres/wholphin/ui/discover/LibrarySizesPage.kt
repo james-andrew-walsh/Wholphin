@@ -45,18 +45,24 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.LibraryMove
 import com.github.damontecres.wholphin.data.model.LibrarySizeItem
+import com.github.damontecres.wholphin.data.model.LibraryStats
+import com.github.damontecres.wholphin.data.model.StorageLocation
 import com.github.damontecres.wholphin.data.model.formatLibrarySize
 import com.github.damontecres.wholphin.data.model.keyAfterRemoval
+import com.github.damontecres.wholphin.data.model.moveDestinations
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.QueueResult
 import com.github.damontecres.wholphin.services.QueueService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.moveItem
 import com.github.damontecres.wholphin.ui.components.CircularProgress
 import com.github.damontecres.wholphin.ui.components.ConfirmDeleteDialog
 import com.github.damontecres.wholphin.ui.components.GridTitle
 import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.components.MoveDialog
 import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.launchIO
@@ -68,6 +74,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -78,8 +85,13 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.text.NumberFormat
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 private val SIZE_LINE_HEIGHT = 44.dp
+
+// While something is being moved, to follow it
+private val MOVING_REFRESH_INTERVAL = 10.seconds
+private val MOVES_REFRESH_INTERVAL = 60.seconds
 
 /**
  * @param refreshFailed the last refresh failed, the list is what was there before
@@ -109,6 +121,16 @@ class LibrarySizesViewModel
         private val _state = MutableStateFlow(LibrarySizesState())
         val state: StateFlow<LibrarySizesState> = _state
 
+        /**
+         * The moves to other locations, a line being moved says so
+         */
+        val moves: StateFlow<List<LibraryMove>> = queueService.moves
+
+        /**
+         * The last stats, for the locations and their free space
+         */
+        val stats: StateFlow<LibraryStats?> = queueService.latestStats
+
         // One call at a time, so that an older list never replaces a newer one
         private val mutex = Mutex()
 
@@ -127,6 +149,13 @@ class LibrarySizesViewModel
         fun retry() {
             _state.update { it.copy(items = DataLoadingState.Loading) }
             viewModelScope.launchIO { refresh() }
+        }
+
+        /**
+         * A move that ended changed the list, which then comes again through libraryChanges
+         */
+        suspend fun refreshMoves() {
+            queueService.refreshMoves()
         }
 
         suspend fun refresh() {
@@ -151,6 +180,17 @@ class LibrarySizesViewModel
                     }
                 }
             }
+        }
+
+        /**
+         * Move it to another location. The service makes the move in the background.
+         */
+        fun move(
+            item: LibrarySizeItem,
+            location: String,
+        ) {
+            val id = item.itemId ?: return
+            moveItem(context, queueService, id, item.year?.let { "${item.name} ($it)" } ?: item.name, location)
         }
 
         fun open(item: LibrarySizeItem) {
@@ -193,10 +233,18 @@ fun LibrarySizesPage(
         ),
 ) {
     val state by viewModel.state.collectAsState()
+    val moves by viewModel.moves.collectAsState()
+    val stats by viewModel.stats.collectAsState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.refresh() }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.refresh()
+            while (true) {
+                viewModel.refreshMoves()
+                delay(if (viewModel.moves.value.any { it.open }) MOVING_REFRESH_INTERVAL else MOVES_REFRESH_INTERVAL)
+            }
+        }
     }
 
     when (val items = state.items) {
@@ -228,8 +276,11 @@ fun LibrarySizesPage(
                     type = type,
                     items = items.data,
                     state = state,
+                    moves = moves,
+                    locations = stats?.locations.orEmpty(),
                     onClickItem = viewModel::open,
                     onDelete = viewModel::delete,
+                    onMove = viewModel::move,
                     modifier = modifier,
                 )
             }
@@ -242,8 +293,11 @@ private fun LibrarySizesList(
     type: BaseItemKind,
     items: List<LibrarySizeItem>,
     state: LibrarySizesState,
+    moves: List<LibraryMove>,
+    locations: List<StorageLocation>,
     onClickItem: (LibrarySizeItem) -> Unit,
     onDelete: (LibrarySizeItem) -> Unit,
+    onMove: (LibrarySizeItem, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -256,7 +310,11 @@ private fun LibrarySizesList(
     var focusRestored by remember { mutableStateOf(false) }
     var previousKeys by remember { mutableStateOf(items.map { it.id }) }
     var confirming by remember { mutableStateOf<LibrarySizeItem?>(null) }
+    var choosing by remember { mutableStateOf<LibrarySizeItem?>(null) }
     val numbers = remember { NumberFormat.getIntegerInstance() }
+    // Where things are only means something with more than one place
+    val locationNames = locations.map { it.name }.filter { it.isNotBlank() }
+    val canMove = locationNames.size > 1
 
     // The line with focus goes when it's deleted, a remote would have nothing focused
     LaunchedEffect(items) {
@@ -277,6 +335,21 @@ private fun LibrarySizesList(
             onConfirm = {
                 confirming = null
                 onDelete.invoke(item)
+            },
+        )
+    }
+
+    choosing?.let { item ->
+        MoveDialog(
+            itemTitle =
+                listOfNotNull(titleWithYear(item.name, item.year), formatLibrarySize(item.bytes))
+                    .joinToString("  •  "),
+            from = item.location,
+            destinations = moveDestinations(item.location, locationNames, locations),
+            onCancel = { choosing = null },
+            onMove = {
+                choosing = null
+                onMove.invoke(item, it)
             },
         )
     }
@@ -323,11 +396,15 @@ private fun LibrarySizesList(
                 if (restoreFocus) {
                     LaunchedEffect(Unit) { focusRestored = focusRequester.tryRequestFocus("sizes") }
                 }
+                val id = item.itemId
                 LibrarySizeRow(
                     item = item,
-                    deleting = item.itemId in state.deleting,
+                    deleting = id in state.deleting,
+                    showLocation = canMove,
+                    move = if (canMove) moves.lastOrNull { id != null && it.isFor(id) && it.open } else null,
                     onClick = { onClickItem.invoke(item) },
                     onClickDelete = { confirming = item },
+                    onClickMove = if (canMove && item.location != null) ({ choosing = item }) else null,
                     cardModifier = Modifier.ifElse(restoreFocus, Modifier.focusRequester(focusRequester)),
                     modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.id },
                 )
@@ -337,17 +414,24 @@ private fun LibrarySizesList(
 }
 
 /**
- * A line, with Delete as a second button after it. OK on the line opens it, Right and OK deletes.
+ * A line, with Move and Delete as buttons after it. OK on the line opens it, Right and OK moves,
+ * Right twice and OK deletes.
  *
- * @param cardModifier for the line itself, not the button
- * @param modifier for the line and the button together
+ * @param showLocation write which location it is on
+ * @param move its move, while it is being moved
+ * @param onClickMove null when it can't be moved
+ * @param cardModifier for the line itself, not the buttons
+ * @param modifier for the line and the buttons together
  */
 @Composable
 private fun LibrarySizeRow(
     item: LibrarySizeItem,
     deleting: Boolean,
+    showLocation: Boolean,
+    move: LibraryMove?,
     onClick: () -> Unit,
     onClickDelete: () -> Unit,
+    onClickMove: (() -> Unit)?,
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
 ) {
@@ -399,12 +483,36 @@ private fun LibrarySizeRow(
                         maxLines = 1,
                     )
                 }
+                if (showLocation) {
+                    Text(
+                        text =
+                            move?.let {
+                                val label = if (it.state == "queued") R.string.move_queued else R.string.move_in_progress
+                                stringResource(label, it.to.orEmpty())
+                            }
+                                ?: item.location.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                    )
+                }
                 Text(
                     text = formatLibrarySize(item.bytes).orEmpty(),
                     style = MaterialTheme.typography.titleSmall,
                     textAlign = TextAlign.End,
                     maxLines = 1,
                 )
+            }
+        }
+        // Stays the same button while moving so that it keeps focus
+        if (onClickMove != null) {
+            TextButton(
+                onClick = { if (move == null) onClickMove.invoke() },
+            ) {
+                if (move != null) {
+                    CircularProgress(Modifier.size(24.dp))
+                } else {
+                    Text(text = stringResource(R.string.move))
+                }
             }
         }
         // Stays the same button while deleting so that it keeps focus

@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.model.LibrarySizes
 import com.github.damontecres.wholphin.services.DeletedItem
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.data.model.LibraryMoves
 import com.github.damontecres.wholphin.services.QueueResult
 import com.github.damontecres.wholphin.services.QueueService
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -53,6 +54,9 @@ class LibrarySizesViewModelTest {
     fun setUp() {
         WholphinDispatchers.configure(testDispatcher)
         every { queueService.libraryChanges } returns libraryChanges
+        every { queueService.moves } returns MutableStateFlow(emptyList())
+        coEvery { queueService.refreshMoves() } returns QueueResult.Success(LibraryMoves())
+        every { queueService.latestStats } returns MutableStateFlow(null)
         every { mediaManagementService.deletedItemFlow } returns deletedItems
         every { mediaManagementService.recentlyDeleted(any()) } returns emptyList()
         returns(item(1), item(2), item(3))

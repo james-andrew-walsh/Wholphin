@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.discover
 import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.MovieStats
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.data.model.LibraryMoves
 import com.github.damontecres.wholphin.services.QueueResult
 import com.github.damontecres.wholphin.services.QueueService
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -41,6 +42,8 @@ class StatsViewModelTest {
     fun setUp() {
         WholphinDispatchers.configure(testDispatcher)
         every { queueService.libraryChanges } returns libraryChanges
+        every { queueService.moves } returns MutableStateFlow(emptyList())
+        coEvery { queueService.refreshMoves() } returns QueueResult.Success(LibraryMoves())
     }
 
     @After
@@ -62,6 +65,8 @@ class StatsViewModelTest {
             assertEquals(DataLoadingState.Success(stats(276)), viewModel.state.value.stats)
             assertFalse(viewModel.state.value.refreshFailed)
             coVerify(exactly = 2) { queueService.stats() }
+            // The moves too, so that a move that ended shows
+            coVerify(exactly = 2) { queueService.refreshMoves() }
         }
 
     @Test

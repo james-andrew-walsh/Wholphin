@@ -61,6 +61,22 @@ data class DiskStats(
 )
 
 /**
+ * One place the media is kept, a disk of its own
+ *
+ * @param movieBytes how much of it the movies take, null if the service couldn't tell
+ */
+@Serializable
+data class StorageLocation(
+    val name: String = "",
+    val freeBytes: Long? = null,
+    val totalBytes: Long? = null,
+    val movieBytes: Long? = null,
+    val showBytes: Long? = null,
+)
+
+/**
+ * @param disk the free and total space over every location
+ * @param locations each location, in the service's order
  * @param updated when the service read the numbers, ISO 8601
  */
 @Serializable
@@ -68,6 +84,7 @@ data class LibraryStats(
     val movies: MovieStats? = null,
     val shows: ShowStats? = null,
     val disk: DiskStats? = null,
+    val locations: List<StorageLocation> = emptyList(),
     val updated: String? = null,
 )
 
@@ -84,6 +101,7 @@ data class LibrarySizeItem(
     val year: Int? = null,
     val episodes: Int? = null,
     val bytes: Long = 0,
+    val location: String? = null,
 ) {
     val itemId: UUID? get() = id.toUUIDOrNull()
 }
@@ -112,11 +130,23 @@ data class DiskShares(
     val free: Float,
 )
 
-fun LibraryStats.diskShares(): DiskShares? {
-    val total = disk?.totalBytes?.takeIf { it > 0 } ?: return null
-    val free = disk.freeBytes?.takeIf { it in 0..total } ?: return null
-    val movieBytes = movies?.bytes?.coerceAtLeast(0) ?: 0
-    val showBytes = shows?.bytes?.coerceAtLeast(0) ?: 0
+fun LibraryStats.diskShares(): DiskShares? = diskShares(disk?.totalBytes, disk?.freeBytes, movies?.bytes, shows?.bytes)
+
+/**
+ * The shares of this location's own disk
+ */
+fun StorageLocation.diskShares(): DiskShares? = diskShares(totalBytes, freeBytes, movieBytes, showBytes)
+
+private fun diskShares(
+    totalBytes: Long?,
+    freeBytes: Long?,
+    movies: Long?,
+    shows: Long?,
+): DiskShares? {
+    val total = totalBytes?.takeIf { it > 0 } ?: return null
+    val free = freeBytes?.takeIf { it in 0..total } ?: return null
+    val movieBytes = movies?.coerceAtLeast(0) ?: 0
+    val showBytes = shows?.coerceAtLeast(0) ?: 0
     val used = total - free
     // Sizes are added up from Radarr and Sonarr, which can disagree a little with the disk
     val scale = if (movieBytes + showBytes > used && used > 0) used.toDouble() / (movieBytes + showBytes) else 1.0
@@ -180,3 +210,99 @@ fun statsUpdated(
     val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
     return StatsUpdated.At(DateTimeFormatter.ofPattern(pattern, locale).withZone(zone).format(at))
 }
+
+private val OPEN_MOVE_STATES = setOf("queued", "moving", "scanning", "restoring")
+
+/**
+ * A move of a movie or show to another location, made by the service in the background
+ *
+ * @param itemId the Jellyfin item it was, which Jellyfin replaces with [newItemId] once moved
+ * @param state queued, moving, scanning, restoring, then done or failed
+ * @param error why it failed
+ * @param restored how many users' watch states were put back
+ */
+@Serializable
+data class LibraryMove(
+    val id: Int = 0,
+    val itemId: String = "",
+    val newItemId: String? = null,
+    val type: String? = null,
+    val name: String = "",
+    val year: Int? = null,
+    val from: String? = null,
+    val to: String? = null,
+    val bytes: Long = 0,
+    val state: String = "",
+    val error: String? = null,
+    val restored: Int = 0,
+) {
+    val open: Boolean get() = state in OPEN_MOVE_STATES
+
+    /**
+     * Whether it is a move of this item, from before or after
+     */
+    fun isFor(id: UUID): Boolean = itemId.toUUIDOrNull() == id || newItemId?.toUUIDOrNull() == id
+}
+
+/**
+ * The moves still going and those that ended in the last day, oldest first
+ */
+@Serializable
+data class LibraryMoves(
+    val moves: List<LibraryMove> = emptyList(),
+    val locations: List<String> = emptyList(),
+)
+
+@Serializable
+data class LibraryMoveResponse(
+    val move: LibraryMove? = null,
+)
+
+/**
+ * Where a movie or show is kept
+ *
+ * @param location null when it is in none of them
+ * @param move its move, while there is one
+ */
+@Serializable
+data class ItemLocation(
+    val itemId: String = "",
+    val type: String? = null,
+    val location: String? = null,
+    val locations: List<String> = emptyList(),
+    val move: LibraryMove? = null,
+)
+
+/**
+ * The moves which ended between two readings, done or failed
+ */
+fun endedMoves(
+    before: List<LibraryMove>,
+    after: List<LibraryMove>,
+): List<LibraryMove> {
+    val wasOpen = before.filter { it.open }.map { it.id }.toSet()
+    return after.filter { it.id in wasOpen && !it.open }
+}
+
+/**
+ * Where a title can go
+ *
+ * @param freeBytes the location's free space, null if not known
+ */
+data class MoveDestination(
+    val name: String,
+    val freeBytes: Long?,
+)
+
+/**
+ * Every location but [from], in the service's order, with the free space the stats say it has
+ */
+fun moveDestinations(
+    from: String?,
+    names: List<String>,
+    locations: List<StorageLocation>,
+): List<MoveDestination> =
+    names
+        .filter { it.isNotBlank() && it != from }
+        .distinct()
+        .map { name -> MoveDestination(name, locations.firstOrNull { it.name == name }?.freeBytes) }
