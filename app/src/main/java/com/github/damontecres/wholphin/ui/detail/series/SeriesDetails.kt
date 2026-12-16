@@ -67,6 +67,7 @@ import com.github.damontecres.wholphin.ui.components.ExpandablePlayButton
 import com.github.damontecres.wholphin.ui.components.GenreText
 import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.components.LocationButton
 import com.github.damontecres.wholphin.ui.components.Optional
 import com.github.damontecres.wholphin.ui.components.OverviewText
 import com.github.damontecres.wholphin.ui.components.PersonContextActions
@@ -497,6 +498,19 @@ fun SeriesDetailsContent(
                                         },
                             )
                         }
+                        // Which storage location it is on, and Move
+                        LocationButton(
+                            itemId = series.id,
+                            title = series.title ?: "",
+                            modifier =
+                                Modifier.onFocusChanged {
+                                    if (it.isFocused) {
+                                        scope.launch(ExceptionHandler()) {
+                                            bringIntoViewRequester.bringIntoView()
+                                        }
+                                    }
+                                },
+                        )
                         AnimatedVisibility(
                             visible = discoverSeries != null,
                             enter = fadeIn(),

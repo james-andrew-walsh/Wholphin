@@ -2,7 +2,11 @@ package com.github.damontecres.wholphin.services
 
 import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.model.ItemLocation
 import com.github.damontecres.wholphin.data.model.LibraryDeleteResponse
+import com.github.damontecres.wholphin.data.model.LibraryMove
+import com.github.damontecres.wholphin.data.model.LibraryMoveResponse
+import com.github.damontecres.wholphin.data.model.LibraryMoves
 import com.github.damontecres.wholphin.data.model.LibrarySizes
 import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.QueueAckResponse
@@ -11,6 +15,7 @@ import com.github.damontecres.wholphin.data.model.QueueRemovals
 import com.github.damontecres.wholphin.data.model.QueueRemoveResponse
 import com.github.damontecres.wholphin.data.model.QueueStatus
 import com.github.damontecres.wholphin.data.model.UnavailableResponse
+import com.github.damontecres.wholphin.data.model.endedMoves
 import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.CancellationException
@@ -24,6 +29,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -47,6 +54,7 @@ import kotlin.time.Duration.Companion.seconds
 private const val QUEUE_PORT = 8098
 
 private const val HTTP_OK = 200
+private const val HTTP_ACCEPTED = 202
 private const val HTTP_NOT_FOUND = 404
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 private const val ERROR_PARTIAL = "partial"
@@ -88,7 +96,12 @@ sealed interface QueueResult<out T> {
 internal fun queueServiceUrl(
     seerrUrl: String?,
     path: String,
-): HttpUrl? = lanServiceUrl(seerrUrl, QUEUE_PORT)?.addPathSegments(path)?.build()
+    query: Map<String, String> = emptyMap(),
+): HttpUrl? =
+    lanServiceUrl(seerrUrl, QUEUE_PORT)
+        ?.addPathSegments(path)
+        ?.apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
+        ?.build()
 
 /**
  * Normalize a response of the queue service, only a 200 with a body that reads is a success
@@ -129,17 +142,29 @@ internal fun parseAckResponse(
         }
     }
 
-internal fun removeRequestBody(key: String): RequestBody = jsonBody("key", key)
+internal fun removeRequestBody(key: String): RequestBody = jsonBody("key" to key)
 
-internal fun libraryDeleteRequestBody(itemId: String): RequestBody = jsonBody("itemId", itemId)
+internal fun libraryDeleteRequestBody(itemId: String): RequestBody = jsonBody("itemId" to itemId)
 
-private fun jsonBody(
-    name: String,
-    value: String,
-): RequestBody =
+internal fun libraryMoveRequestBody(
+    itemId: String,
+    location: String,
+): RequestBody = jsonBody("itemId" to itemId, "location" to location)
+
+/**
+ * The response to a move, which the service queues and answers with 202
+ */
+internal fun parseMoveResponse(
+    code: Int,
+    body: String,
+): QueueResult<LibraryMoveResponse> = parseQueueResponse(if (code == HTTP_ACCEPTED) HTTP_OK else code, body)
+
+private fun jsonBody(vararg values: Pair<String, String>): RequestBody =
     Json
-        .encodeToString(JsonObject.serializer(), JsonObject(mapOf(name to JsonPrimitive(value))))
-        .toRequestBody(JSON_MEDIA_TYPE)
+        .encodeToString(
+            JsonObject.serializer(),
+            JsonObject(values.associate { (name, value) -> name to JsonPrimitive(value) }),
+        ).toRequestBody(JSON_MEDIA_TYPE)
 
 /**
  * The client for a delete, which waits as long as the service takes
@@ -203,6 +228,16 @@ class QueueService
          */
         val latestStats: StateFlow<LibraryStats?> = _latestStats
 
+        private val _moves = MutableStateFlow<List<LibraryMove>>(emptyList())
+
+        /**
+         * The moves going on and those that ended in the last day, as last read by [refreshMoves]
+         */
+        val moves: StateFlow<List<LibraryMove>> = _moves
+
+        // One read of the moves at a time, so that an older list never replaces a newer one
+        private val movesMutex = Mutex()
+
         // Asks the regular check to run now, at most one waiting
         private val libraryCheckRequests = Channel<Unit>(Channel.CONFLATED)
 
@@ -262,6 +297,51 @@ class QueueService
             }
             return result
         }
+
+        /**
+         * Move a movie or show to another location. The service queues it and makes it in the
+         * background, see [moves].
+         */
+        suspend fun move(
+            itemId: UUID,
+            location: String,
+        ): QueueResult<LibraryMoveResponse> {
+            Timber.i("Moving %s to %s", itemId, location)
+            val result =
+                call("v1/library/move", libraryMoveRequestBody(itemId.toString(), location)) { code, body ->
+                    parseMoveResponse(code, body)
+                }
+            if (result is QueueResult.Success) {
+                result.value.move?.let { move -> _moves.update { list -> list.filterNot { it.id == move.id } + move } }
+            }
+            return result
+        }
+
+        /**
+         * Read the moves again. One that ended since the last reading changed the library, so
+         * whatever shows its size or where things are is told, as after a delete.
+         */
+        suspend fun refreshMoves(): QueueResult<LibraryMoves> =
+            movesMutex.withLock {
+                val result = call("v1/library/moves", null) { code, body -> parseQueueResponse<LibraryMoves>(code, body) }
+                if (result is QueueResult.Success) {
+                    val ended = endedMoves(_moves.value, result.value.moves)
+                    _moves.value = result.value.moves
+                    if (ended.isNotEmpty()) {
+                        _libraryChanges.update { it + 1 }
+                        requestLibraryCheck()
+                    }
+                }
+                result
+            }
+
+        /**
+         * Where a movie or show is kept, and whether it is being moved
+         */
+        suspend fun itemLocation(itemId: UUID): QueueResult<ItemLocation> =
+            call("v1/library/location", null, query = mapOf("itemId" to itemId.toString())) { code, body ->
+                parseQueueResponse(code, body)
+            }
 
         /**
          * How big the library is and how much space is free
@@ -368,11 +448,12 @@ class QueueService
             path: String,
             post: RequestBody?,
             client: OkHttpClient = this.client,
+            query: Map<String, String> = emptyMap(),
             parse: (Int, String) -> QueueResult<T>,
         ): QueueResult<T> {
             val token = serverRepository.currentUser?.accessToken ?: return QueueResult.Failure()
             val url =
-                queueServiceUrl(seerrServerRepository.currentServer.first()?.url, path)
+                queueServiceUrl(seerrServerRepository.currentServer.first()?.url, path, query)
                     ?: return QueueResult.Failure()
             return try {
                 val request =

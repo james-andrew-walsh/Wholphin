@@ -92,6 +92,7 @@ fun ExpandablePlayButtons(
     buttonOnFocusChanged: (FocusState) -> Unit,
     modifier: Modifier = Modifier,
     trailerFocusRequester: FocusRequester? = null,
+    locationButton: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val resources = LocalResources.current
     val firstFocus = remember { FocusRequester() }
@@ -206,6 +207,12 @@ fun ExpandablePlayButtons(
                         Modifier
                             .onFocusChanged(buttonOnFocusChanged),
                 )
+            }
+        }
+        // Which storage location it is on, and Move
+        locationButton?.let { button ->
+            item("location") {
+                button.invoke(Modifier.onFocusChanged(buttonOnFocusChanged))
             }
         }
 

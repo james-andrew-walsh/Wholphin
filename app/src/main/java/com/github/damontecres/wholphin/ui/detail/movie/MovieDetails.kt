@@ -50,6 +50,7 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.ExpandablePlayButtons
 import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.components.LocationButton
 import com.github.damontecres.wholphin.ui.components.Optional
 import com.github.damontecres.wholphin.ui.components.PersonContextActions
 import com.github.damontecres.wholphin.ui.components.RatingChips
@@ -418,6 +419,13 @@ fun MovieDetailsContent(
                         trailerFocusRequester = focusRequesters[TRAILER_ROW],
                         canDelete = canDelete,
                         onConfirmDelete = onConfirmDelete,
+                        locationButton = { buttonModifier ->
+                            LocationButton(
+                                itemId = movie.id,
+                                title = movie.title ?: "",
+                                modifier = buttonModifier,
+                            )
+                        },
                         chooseVersionParams =
                             remember(state.chosenStreams, movie, onChooseVersion) {
                                 ChooseVersionParams(

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -47,8 +49,10 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.DiskShares
+import com.github.damontecres.wholphin.data.model.LibraryMove
 import com.github.damontecres.wholphin.data.model.LibraryStats
 import com.github.damontecres.wholphin.data.model.StatsUpdated
+import com.github.damontecres.wholphin.data.model.StorageLocation
 import com.github.damontecres.wholphin.data.model.diskShares
 import com.github.damontecres.wholphin.data.model.formatLibrarySize
 import com.github.damontecres.wholphin.data.model.statsUpdated
@@ -75,8 +79,14 @@ import java.text.NumberFormat
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
 
+private val LOCATION_NAME_WIDTH = 120.dp
+private val LOCATION_SPACE_WIDTH = 220.dp
+
 // The service caches the numbers for a minute, so there's no point asking more often
 private val STATS_REFRESH_INTERVAL = 60.seconds
+
+// While something is being moved, to follow it
+private val MOVING_REFRESH_INTERVAL = 15.seconds
 
 /**
  * @param refreshFailed the last refresh failed, the numbers are what was there before
@@ -95,6 +105,11 @@ class StatsViewModel
     ) : ViewModel() {
         private val _state = MutableStateFlow(StatsState())
         val state: StateFlow<StatsState> = _state
+
+        /**
+         * The moves to other locations, the ones going on show under the bars
+         */
+        val moves: StateFlow<List<LibraryMove>> = queueService.moves
 
         // One call at a time, so that older numbers never replace newer ones
         private val mutex = Mutex()
@@ -119,6 +134,8 @@ class StatsViewModel
         }
 
         suspend fun refresh() {
+            // A move that ended changes the numbers, refreshMoves says so through libraryChanges
+            queueService.refreshMoves()
             mutex.withLock {
                 val result = queueService.stats()
                 _state.update { current ->
@@ -149,6 +166,7 @@ fun StatsPage(
     viewModel: StatsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val moves by viewModel.moves.collectAsState()
 
     // Each time the page shows, then once a minute while it does. The app keeps no stats between
     // visits: the last reading shows only until this one replaces it
@@ -157,7 +175,7 @@ fun StatsPage(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 viewModel.refresh()
-                delay(STATS_REFRESH_INTERVAL)
+                delay(if (viewModel.moves.value.any { it.open }) MOVING_REFRESH_INTERVAL else STATS_REFRESH_INTERVAL)
             }
         }
     }
@@ -181,6 +199,7 @@ fun StatsPage(
         is DataLoadingState.Success<LibraryStats> -> {
             StatsContent(
                 stats = stats.data,
+                moving = moves.filter { it.open },
                 refreshFailed = state.refreshFailed,
                 onRefresh = viewModel::retry,
                 onClickSizes = viewModel::openSizes,
@@ -193,6 +212,7 @@ fun StatsPage(
 @Composable
 private fun StatsContent(
     stats: LibraryStats,
+    moving: List<LibraryMove>,
     refreshFailed: Boolean,
     onRefresh: () -> Unit,
     onClickSizes: (BaseItemKind) -> Unit,
@@ -277,6 +297,15 @@ private fun StatsContent(
                 )
             }
             DiskBar(stats = stats, colors = colors)
+            moving.forEach { move ->
+                Text(
+                    text = stringResource(R.string.move_in_progress_line, titleWithYear(move.name, move.year), move.to.orEmpty()),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.weight(1f))
         Row(
@@ -411,24 +440,33 @@ private fun StatsTileContent(
 }
 
 /**
- * One bar across the disk: movies, TV, everything else and free, with a legend. Nothing without
- * the disk's size.
+ * A bar across each location's disk, or across the one disk for a service without locations:
+ * movies, TV, everything else and free, with one legend. Nothing without the disks' sizes.
  */
 @Composable
 private fun DiskBar(
     stats: LibraryStats,
     colors: StatsColors,
 ) {
-    val shares = stats.diskShares() ?: return
+    val locations = stats.locations.mapNotNull { location -> location.diskShares()?.let { location to it } }
+    val overall = stats.diskShares()
+    if (locations.size < 2 && overall == null) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DiskShareBar(
-            shares = shares,
-            colors = colors,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(28.dp),
-        )
+        if (locations.size < 2) {
+            DiskShareBar(
+                shares = overall!!,
+                colors = colors,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(28.dp),
+            )
+        } else {
+            // One line each, so that a third disk still fits on the screen
+            locations.forEach { (location, shares) ->
+                LocationBar(location, shares, colors)
+            }
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -439,6 +477,46 @@ private fun DiskBar(
             LegendItem(stringResource(R.string.stats_other), colors.other)
             LegendItem(stringResource(R.string.stats_free), colors.free)
         }
+    }
+}
+
+@Composable
+private fun LocationBar(
+    location: StorageLocation,
+    shares: DiskShares,
+    colors: StatsColors,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = location.name,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(LOCATION_NAME_WIDTH),
+        )
+        DiskShareBar(
+            shares = shares,
+            colors = colors,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .height(24.dp),
+        )
+        val free = formatLibrarySize(location.freeBytes)
+        val total = formatLibrarySize(location.totalBytes)
+        Text(
+            text = if (free != null && total != null) stringResource(R.string.stats_location_storage, free, total) else "",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(LOCATION_SPACE_WIDTH),
+        )
     }
 }
 
