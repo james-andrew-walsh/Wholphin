@@ -190,15 +190,16 @@ class LibraryStatsTest {
                     {
                       "disk": {"freeBytes": 3, "totalBytes": 30},
                       "locations": [
-                        {"name": "Ourflix", "freeBytes": 1, "totalBytes": 20, "movieBytes": 5, "showBytes": 4},
-                        {"name": "Ourflix2", "freeBytes": 2, "totalBytes": 10, "movieBytes": null, "showBytes": 1}
-                      ]
+                        {"name": "Ourflix", "freeBytes": 1, "totalBytes": 20, "movieBytes": 5, "showBytes": 4, "low": false},
+                        {"name": "Ourflix2", "freeBytes": 2, "totalBytes": 10, "movieBytes": null, "showBytes": 1, "low": true}
+                      ],
+                      "reserveBytes": 100000000000
                     }
                     """.trimIndent(),
                 ) as QueueResult.Success
             ).value
         assertEquals(
-            listOf(StorageLocation("Ourflix", 1, 20, 5, 4), StorageLocation("Ourflix2", 2, 10, null, 1)),
+            listOf(StorageLocation("Ourflix", 1, 20, 5, 4, false), StorageLocation("Ourflix2", 2, 10, null, 1, true)),
             stats.locations,
         )
         val sizes =

@@ -710,6 +710,8 @@
     <string name="stats_sizes_load_error">Couldn\'t load the list</string>
     <string name="stats_sizes_empty">Nothing here takes up space</string>
     <string name="stats_location_storage">%1$s free of %2$s</string>
+    <!-- Under the room the service keeps free: downloads for it wait until it has room -->
+    <string name="stats_location_storage_low">Low: %1$s free of %2$s</string>
     <string name="move">Move</string>
     <string name="move_moving">Moving…</string>
     <string name="move_waiting">Waiting…</string>

@@ -510,10 +510,16 @@ private fun LocationBar(
         )
         val free = formatLibrarySize(location.freeBytes)
         val total = formatLibrarySize(location.totalBytes)
+        val low = location.low == true
         Text(
-            text = if (free != null && total != null) stringResource(R.string.stats_location_storage, free, total) else "",
+            text =
+                when {
+                    free == null || total == null -> ""
+                    low -> stringResource(R.string.stats_location_storage_low, free, total)
+                    else -> stringResource(R.string.stats_location_storage, free, total)
+                },
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.End,
             maxLines = 1,
             modifier = Modifier.width(LOCATION_SPACE_WIDTH),
