@@ -64,6 +64,8 @@ data class DiskStats(
  * One place the media is kept, a disk of its own
  *
  * @param movieBytes how much of it the movies take, null if the service couldn't tell
+ * @param low under the room the service keeps free: new downloads for it wait, and moves to it
+ * are refused. Null if the service couldn't tell, or is older than the space guard
  */
 @Serializable
 data class StorageLocation(
@@ -72,6 +74,7 @@ data class StorageLocation(
     val totalBytes: Long? = null,
     val movieBytes: Long? = null,
     val showBytes: Long? = null,
+    val low: Boolean? = null,
 )
 
 /**
