@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -42,7 +41,6 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
-import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.showsUnavailable
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
@@ -60,7 +58,7 @@ fun DiscoverItemCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showOverlay: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") showOverlay: Boolean = true,
     ratings: CoverRatings? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     width: Dp = Cards.height2x3 * AspectRatios.TALL,
@@ -154,48 +152,14 @@ fun DiscoverItemCard(
                         if (unavailable) BlocklistedIndicator(Modifier.align(Alignment.TopEnd))
                     }
                 }
-                if (showOverlay) {
-                    val color =
-                        remember(item?.type) {
-                            when (item?.type) {
-                                SeerrItemType.MOVIE -> AppColors.Discover.Blue
-                                SeerrItemType.TV -> AppColors.Discover.Purple
-                                SeerrItemType.PERSON -> AppColors.Discover.Green
-                                SeerrItemType.UNKNOWN -> Color.Black
-                                null -> Color.Black
-                            }.copy(alpha = .8f)
-                        }
-                    val text =
-                        remember(item?.type) {
-                            when (item?.type) {
-                                SeerrItemType.MOVIE -> R.plurals.movies
-                                SeerrItemType.TV -> R.plurals.tv_shows
-                                SeerrItemType.PERSON -> R.plurals.people
-                                SeerrItemType.UNKNOWN -> null
-                                null -> null
-                            }
-                        }
-                    text?.let {
-                        Text(
-                            text = pluralStringResource(it, 1),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 10.sp,
-                            modifier =
-                                Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(4.dp)
-                                    .background(
-                                        color = color,
-                                        shape = CircleShape,
-                                    ).padding(4.dp),
-                        )
+                // One score per cover: Rotten Tomatoes when there is one, otherwise IMDb
+                val rottenTomatoes = ratings?.rottenTomatoes
+                if (rottenTomatoes != null) {
+                    CoverRottenTomatoesBadge(rottenTomatoes, ratings.rottenTomatoesFresh == true, Modifier.align(Alignment.BottomEnd))
+                } else {
+                    ratings?.imdb?.let {
+                        CoverImdbBadge(it, Modifier.align(Alignment.BottomEnd))
                     }
-                }
-                ratings?.imdb?.let {
-                    CoverImdbBadge(it, Modifier.align(Alignment.BottomStart))
-                }
-                ratings?.rottenTomatoes?.let {
-                    CoverRottenTomatoesBadge(it, ratings.rottenTomatoesFresh == true, Modifier.align(Alignment.BottomEnd))
                 }
             }
         }
