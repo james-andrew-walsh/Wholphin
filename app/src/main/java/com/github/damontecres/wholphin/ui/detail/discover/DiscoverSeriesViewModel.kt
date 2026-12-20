@@ -107,10 +107,7 @@ class DiscoverSeriesViewModel
                     updateCanCancel()
 
                     viewModelScope.launchIO {
-                        val rating =
-                            getDiscoverRating(item.id) {
-                                DiscoverRating(seerrService.api.tvApi.tvTvIdRatingsGet(tvId = item.id))
-                            }
+                        val rating = seerrService.discoverRating(SeerrItemType.TV, item.id)
                         _state.update { it.copy(rating = rating) }
                     }
                     if (state.value.similar.isEmpty()) {

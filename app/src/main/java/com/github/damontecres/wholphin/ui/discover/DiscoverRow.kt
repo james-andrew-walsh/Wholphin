@@ -9,10 +9,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
 import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
@@ -34,6 +37,8 @@ import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.rememberInt
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 fun DiscoverRow(
@@ -45,6 +50,8 @@ fun DiscoverRow(
     modifier: Modifier = Modifier,
     enableViewMore: Boolean = false,
     onClickViewMore: () -> Unit = {},
+    coverRatings: Map<Int, CoverRatings> = emptyMap(),
+    onVisibleColumnsChanged: ((IntRange) -> Unit)? = null,
 ) {
     when (val state = row.items) {
         is DataLoadingState.Error -> {
@@ -80,6 +87,8 @@ fun DiscoverRow(
                 onCardFocus = onCardFocus,
                 enableViewMore = enableViewMore,
                 onClickViewMore = onClickViewMore,
+                coverRatings = coverRatings,
+                onVisibleColumnsChanged = onVisibleColumnsChanged,
                 modifier = modifier.focusRequester(focusRequester),
             )
         }
@@ -97,8 +106,22 @@ fun DiscoverItemRow(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 16.dp,
     onClickViewMore: () -> Unit = {},
+    coverRatings: Map<Int, CoverRatings> = emptyMap(),
+    onVisibleColumnsChanged: ((IntRange) -> Unit)? = null,
 ) {
     val state = rememberLazyListState()
+    if (onVisibleColumnsChanged != null) {
+        val currentOnVisible by rememberUpdatedState(onVisibleColumnsChanged)
+        val currentCount by rememberUpdatedState(items.size)
+        LaunchedEffect(state) {
+            snapshotFlow {
+                val shown = state.layoutInfo.visibleItemsInfo.map { it.index }.filter { it < currentCount }
+                if (shown.isEmpty()) null else shown.min()..shown.max()
+            }.filterNotNull()
+                .distinctUntilChanged()
+                .collect { currentOnVisible.invoke(it) }
+        }
+    }
     val firstFocus = remember { FocusRequester() }
     val focusRequester = remember { FocusRequester() }
     var position by rememberInt()
@@ -164,6 +187,7 @@ fun DiscoverItemRow(
                     onClick = onClick,
                     onLongClick = onLongClick,
                     showOverlay = true,
+                    ratings = item?.let { coverRatings[it.id] },
                     modifier = cardModifier,
                 )
             }

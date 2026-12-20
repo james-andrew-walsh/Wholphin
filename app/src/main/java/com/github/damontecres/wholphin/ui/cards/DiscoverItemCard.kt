@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.cards
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +39,7 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
@@ -57,6 +61,7 @@ fun DiscoverItemCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     showOverlay: Boolean = true,
+    ratings: CoverRatings? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     width: Dp = Cards.height2x3 * AspectRatios.TALL,
 ) {
@@ -186,6 +191,12 @@ fun DiscoverItemCard(
                         )
                     }
                 }
+                ratings?.imdb?.let {
+                    CoverImdbBadge(it, Modifier.align(Alignment.BottomStart))
+                }
+                ratings?.rottenTomatoes?.let {
+                    CoverRottenTomatoesBadge(it, ratings.rottenTomatoesFresh == true, Modifier.align(Alignment.BottomEnd))
+                }
             }
         }
         SlidingCardText(focused) {
@@ -214,6 +225,68 @@ fun DiscoverItemCard(
                         .enableMarquee(focusedAfterDelay),
             )
         }
+    }
+}
+
+private val ImdbYellow = Color(0xFFF5C518)
+
+/**
+ * The IMDb score on a cover, in IMDb's yellow so it reads at a glance
+ */
+@Composable
+fun CoverImdbBadge(
+    score: Float,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = stringResource(R.string.rating_imdb_score, score),
+        style = MaterialTheme.typography.bodySmall,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        color = Color.Black,
+        maxLines = 1,
+        modifier =
+            modifier
+                .padding(4.dp)
+                .background(color = ImdbYellow.copy(alpha = .9f), shape = CircleShape)
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * The Rotten Tomatoes critics' score on a cover, with the fresh tomato or the rotten splat
+ */
+@Composable
+fun CoverRottenTomatoesBadge(
+    percent: Int,
+    fresh: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier =
+            modifier
+                .padding(4.dp)
+                .background(color = Color.Black.copy(alpha = .75f), shape = CircleShape)
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+    ) {
+        Image(
+            painter =
+                painterResource(
+                    if (fresh) R.drawable.ic_rotten_tomatoes_fresh else R.drawable.ic_rotten_tomatoes_rotten,
+                ),
+            contentDescription = stringResource(R.string.rating_rotten_tomatoes),
+            modifier = Modifier.size(11.dp),
+        )
+        Text(
+            text = "$percent%",
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+        )
     }
 }
 

@@ -111,12 +111,7 @@ class DiscoverMovieViewModel
                     updateCanCancel()
 
                     viewModelScope.launchIO {
-                        val rating =
-                            getDiscoverRating(item.id) {
-                                DiscoverRating(
-                                    seerrService.api.moviesApi.movieMovieIdRatingsGet(movieId = item.id),
-                                )
-                            }
+                        val rating = seerrService.discoverRating(SeerrItemType.MOVIE, item.id)
                         _state.update { it.copy(rating = rating) }
                     }
                     if (BuildConfig.RATING_PAGES_ENABLED) {

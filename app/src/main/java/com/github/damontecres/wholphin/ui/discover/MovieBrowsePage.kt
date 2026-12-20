@@ -8,6 +8,7 @@ import com.github.damontecres.wholphin.data.filter.BrowseRow
 import com.github.damontecres.wholphin.data.filter.BrowseShelf
 import com.github.damontecres.wholphin.data.filter.movieBrowseRows
 import com.github.damontecres.wholphin.data.filter.movieDecades
+import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.SeerrItemType
@@ -46,12 +47,12 @@ class MovieBrowseViewModel
                 else -> throw IllegalArgumentException("Unsupported row type ${shelf.type}")
             }
 
+        override suspend fun fetchCoverRatings(item: DiscoverItem): CoverRatings? = seerrService.coverRatings(item.type, item.id)
+
         override suspend fun fetchGenres(): List<Genre> = seerrService.movieGenres()
 
         override suspend fun fetchRating(id: Int): DiscoverRating =
-            DiscoverRating(
-                seerrService.api.moviesApi.movieMovieIdRatingsGet(movieId = id),
-            )
+            seerrService.discoverRating(SeerrItemType.MOVIE, id) ?: DiscoverRating(null, null)
     }
 
 /**

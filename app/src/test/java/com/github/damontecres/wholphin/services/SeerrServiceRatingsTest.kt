@@ -1,5 +1,8 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.data.model.DiscoverRating
+import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.api.seerr.MoviesApi
 import com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException
 import com.github.damontecres.wholphin.api.seerr.infrastructure.Serializer
@@ -37,6 +40,7 @@ class SeerrServiceRatingsTest {
             seerrServerRepository = seerrServerRepository,
             imageUrlService = mockk(),
             jellyfinApi = mockk(),
+            ratingsStore = memoryRatingsStore(),
         )
 
     private val rottenTomatoes =
@@ -102,6 +106,30 @@ class SeerrServiceRatingsTest {
                 ),
                 service.movieRatings(TMDB_ID, IMDB_ID),
             )
+        }
+
+    @Test
+    fun `Ratings found once are kept, so covers and the details page don't ask again`() =
+        runTest {
+            coEvery { moviesApi.movieMovieIdRatingscombinedGet(TMDB_ID) } returns
+                MovieMovieIdRatingscombinedGet200Response(
+                    rt = rottenTomatoes,
+                    imdb = MovieMovieIdRatingscombinedGet200ResponseImdb(url = IMDB_URL, criticsScore = "8.4".toBigDecimal()),
+                )
+            assertEquals(CoverRatings(imdb = 8.4f, rottenTomatoes = 93), service.coverRatings(SeerrItemType.MOVIE, TMDB_ID))
+            assertEquals(93, service.movieRatings(TMDB_ID, IMDB_ID).rottenTomatoesCritics)
+            assertEquals(DiscoverRating(93, 9.4f), service.discoverRating(SeerrItemType.MOVIE, TMDB_ID))
+            coVerify(exactly = 1) { moviesApi.movieMovieIdRatingscombinedGet(TMDB_ID) }
+        }
+
+    @Test
+    fun `A failed request isn't kept, so it's tried again`() =
+        runTest {
+            coEvery { moviesApi.movieMovieIdRatingscombinedGet(TMDB_ID) } throws ServerException("down", 500)
+            coEvery { moviesApi.movieMovieIdRatingsGet(TMDB_ID) } throws ServerException("down", 500)
+            assertEquals(null, service.coverRatings(SeerrItemType.MOVIE, TMDB_ID))
+            assertEquals(null, service.coverRatings(SeerrItemType.MOVIE, TMDB_ID))
+            coVerify(exactly = 2) { moviesApi.movieMovieIdRatingscombinedGet(TMDB_ID) }
         }
 
     @Test

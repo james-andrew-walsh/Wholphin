@@ -11,16 +11,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -36,10 +40,13 @@ import com.github.damontecres.wholphin.data.filter.BrowseDecade
 import com.github.damontecres.wholphin.data.filter.BrowseRow
 import com.github.damontecres.wholphin.data.filter.BrowseShelf
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
+import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.QuickDetailsData
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.data.model.coverRatingColumns
+import com.github.damontecres.wholphin.data.model.coverRatingRows
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
@@ -63,8 +70,13 @@ import com.github.damontecres.wholphin.util.successValue
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -74,6 +86,14 @@ import timber.log.Timber
 private const val ROWS_LOADED_AHEAD = 2
 private const val MAX_CONCURRENT_ROW_REQUESTS = 2
 private const val BACKDROP_DELAY_MS = 250L
+
+// Cover scores wait for scrolling to stop, then a few at a time so rows and images aren't starved
+private const val COVER_SETTLE_MS = 400L
+private const val MAX_CONCURRENT_COVER_REQUESTS = 3
+private const val DEFAULT_COVERS_PER_SCREEN = 8
+
+// Half of a row must be on screen for it to count as on screen
+private const val ROW_VISIBLE_FRACTION = 0.5f
 
 /**
  * The rows of a browse page, [MovieBrowseViewModel] and [TvBrowseViewModel] say what goes in them
@@ -191,6 +211,68 @@ abstract class BrowseViewModel(
         }
     }
 
+    protected abstract suspend fun fetchCoverRatings(item: DiscoverItem): CoverRatings?
+
+    private val _coverRatings = MutableStateFlow<Map<Int, CoverRatings>>(mapOf())
+
+    /**
+     * The scores on the covers, by item ID
+     */
+    val coverRatings: StateFlow<Map<Int, CoverRatings>> = _coverRatings
+
+    private val coverLock = Any()
+    private val coverQueue = ArrayDeque<DiscoverItem>()
+    private val coverInFlight = mutableSetOf<Int>()
+    private var coverWorkers = 0
+
+    /**
+     * Get the scores for these covers, first to last, in place of whatever was still waiting
+     *
+     * Covers already known or being fetched are skipped, so moving a row only fetches its edges.
+     * Requests already sent finish, since their answers will be wanted when scrolling back.
+     */
+    fun requestCoverRatings(items: List<DiscoverItem>) {
+        synchronized(coverLock) {
+            val known = _coverRatings.value
+            coverQueue.clear()
+            items
+                .distinctBy { it.id }
+                .filterTo(coverQueue) { it.id !in known && it.id !in coverInFlight }
+            while (coverWorkers < MAX_CONCURRENT_COVER_REQUESTS && coverWorkers < coverQueue.size) {
+                coverWorkers++
+                viewModelScope.launchIO { fetchCovers() }
+            }
+        }
+    }
+
+    private suspend fun fetchCovers() {
+        while (true) {
+            val item =
+                synchronized(coverLock) {
+                    coverQueue.removeFirstOrNull()?.also { coverInFlight.add(it.id) } ?: run {
+                        coverWorkers--
+                        return
+                    }
+                }
+            val result =
+                try {
+                    fetchCoverRatings(item)
+                } catch (ex: CancellationException) {
+                    synchronized(coverLock) { coverWorkers-- }
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.w("Cover ratings failed: %s", ex.javaClass.simpleName)
+                    null
+                } finally {
+                    synchronized(coverLock) { coverInFlight.remove(item.id) }
+                }
+            // Null means it failed, so leave it out to try again when scrolling next stops
+            if (result != null) {
+                _coverRatings.update { it + (item.id to result) }
+            }
+        }
+    }
+
     private val ratingCache =
         CacheBuilder
             .newBuilder()
@@ -216,7 +298,7 @@ abstract class BrowseViewModel(
 /**
  * The page behind [MovieBrowsePage] and [TvBrowsePage]
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, FlowPreview::class)
 @Composable
 fun BrowsePage(
     preferences: UserPreferences,
@@ -228,7 +310,35 @@ fun BrowsePage(
     val rowItems by viewModel.rowItems.collectAsState()
     val genres by viewModel.genres.collectAsState()
     val ratingMap by viewModel.rating.collectAsState()
+    val coverRatings by viewModel.coverRatings.collectAsState()
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    // The covers on screen in each row, kept for rows scrolled away since they come back the same
+    val rowColumns = remember { mutableStateMapOf<Int, IntRange>() }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            CoverViewport(
+                rows = rowsOnScreen(listState),
+                columns = rowColumns.toMap(),
+                scrolling = listState.isScrollInProgress,
+                loaded = rowItems.filterValues { it is DataLoadingState.Success<*> }.keys,
+            )
+        }.distinctUntilChanged()
+            // Scrolling drops what was waiting, so passing by quickly fetches nothing
+            .onEach { viewModel.requestCoverRatings(emptyList()) }
+            .debounce(COVER_SETTLE_MS)
+            .filter { !it.scrolling }
+            .collect { viewport ->
+                val perScreen = viewport.columns.values.maxOfOrNull { it.count() } ?: DEFAULT_COVERS_PER_SCREEN
+                val items =
+                    coverRatingRows(viewport.rows, { rows.getOrNull(it) is BrowseRow.Items }, rows.size)
+                        .flatMap { row ->
+                            val data = rowItems[row]?.successValue.orEmpty()
+                            coverRatingColumns(viewport.columns[row], data.size, perScreen).map { data[it] }
+                        }
+                viewModel.requestCoverRatings(items)
+            }
+    }
 
     val decades =
         remember {
@@ -347,6 +457,7 @@ fun BrowsePage(
             LocalBringIntoViewSpec provides ScrollToTopBringIntoViewSpec(spaceAbovePx),
         ) {
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
                 modifier =
@@ -385,6 +496,8 @@ fun BrowsePage(
                                     onCardFocus = onRowFocus,
                                     focusRequester = focusRequesters[rowIndex],
                                     enableViewMore = true,
+                                    coverRatings = coverRatings,
+                                    onVisibleColumnsChanged = { rowColumns[rowIndex] = it },
                                     onClickViewMore = {
                                         rowItems[rowIndex]?.successValue?.size?.let {
                                             position = RowColumn(rowIndex, it)
@@ -470,6 +583,27 @@ fun BrowsePage(
             }
         }
     }
+}
+
+private data class CoverViewport(
+    val rows: List<Int>,
+    val columns: Map<Int, IntRange>,
+    val scrolling: Boolean,
+    val loaded: Set<Int>,
+)
+
+/**
+ * The rows at least [ROW_VISIBLE_FRACTION] on screen, top to bottom
+ */
+private fun rowsOnScreen(state: LazyListState): List<Int> {
+    val info = state.layoutInfo
+    val start = info.viewportStartOffset
+    val end = info.viewportEndOffset
+    return info.visibleItemsInfo
+        .filter {
+            val shown = minOf(it.offset + it.size, end) - maxOf(it.offset, start)
+            it.size > 0 && shown >= it.size * ROW_VISIBLE_FRACTION
+        }.map { it.index }
 }
 
 private fun focusedGenre(

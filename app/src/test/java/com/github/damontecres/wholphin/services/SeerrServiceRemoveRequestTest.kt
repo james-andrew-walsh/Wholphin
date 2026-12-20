@@ -56,6 +56,7 @@ class SeerrServiceRemoveRequestTest {
             seerrServerRepository = mockk(),
             imageUrlService = mockk(),
             jellyfinApi = jellyfinApi,
+            ratingsStore = memoryRatingsStore(),
         )
 
     private val requested =

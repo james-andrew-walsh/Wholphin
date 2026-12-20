@@ -15,7 +15,9 @@ import com.github.damontecres.wholphin.api.seerr.model.TvDetails
 import com.github.damontecres.wholphin.api.seerr.model.TvResult
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.CoverRatings
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.MovieRatings
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
@@ -28,7 +30,6 @@ import com.github.damontecres.wholphin.ui.components.Genre
 import com.github.damontecres.wholphin.ui.detail.discover.SeerrProfile
 import com.github.damontecres.wholphin.ui.detail.discover.SeerrRequestData
 import com.github.damontecres.wholphin.ui.detail.discover.SeerrRootFolder
-import com.github.damontecres.wholphin.ui.detail.discover.getDiscoverRating
 import com.github.damontecres.wholphin.ui.discover.toUUID
 import com.github.damontecres.wholphin.ui.formatBytes
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
@@ -106,6 +107,7 @@ class SeerrService
         private val seerrServerRepository: SeerrServerRepository,
         private val imageUrlService: ImageUrlService,
         private val jellyfinApi: ApiClient,
+        private val ratingsStore: RatingsStore,
     ) {
         val api: SeerrApiClient get() = seerApi.api
 
@@ -262,35 +264,131 @@ class SeerrService
             }
 
         /**
-         * Get what can be found out about a movie's ratings. Failing leaves that part out instead
-         * of throwing, and IMDb's page doesn't need Seerr at all.
-         *
-         * ratingscombined fails as a whole when either of its sources does, so that falls back to
-         * just Rotten Tomatoes.
+         * Get what can be found out about a movie's ratings, kept or from Seerr. IMDb's page
+         * doesn't need Seerr at all.
          */
         suspend fun movieRatings(
             tmdbId: Int?,
             imdbId: String?,
         ): MovieRatings {
-            val ratings = MovieRatings(imdbUrl = MovieRatings.imdbUrlFor(imdbId))
-            if (tmdbId == null || getDiscoverRating(tmdbId) { active.first() } != true) {
-                return ratings
-            }
-            val combined = getDiscoverRating(tmdbId) { api.moviesApi.movieMovieIdRatingscombinedGet(tmdbId) }
-            val rottenTomatoes =
-                if (combined != null) {
-                    combined.rt
-                } else {
-                    getDiscoverRating(tmdbId) { api.moviesApi.movieMovieIdRatingsGet(tmdbId) }
-                }
-            return ratings.copy(
-                imdbScore = combined?.imdb?.criticsScore?.toFloat(),
-                imdbUrl = ratings.imdbUrl ?: combined?.imdb?.url?.takeIf { MovieRatings.isAllowedRatingPage(it) },
-                rottenTomatoesCritics = rottenTomatoes?.criticsScore,
-                rottenTomatoesAudience = rottenTomatoes?.audienceScore,
-                rottenTomatoesUrl = rottenTomatoes?.url?.takeIf { MovieRatings.isAllowedRatingPage(it) },
+            val imdbUrl = MovieRatings.imdbUrlFor(imdbId)
+            val title = tmdbId?.let { titleRatings(SeerrItemType.MOVIE, it) } ?: return MovieRatings(imdbUrl = imdbUrl)
+            return MovieRatings(
+                imdbScore = title.imdb,
+                imdbUrl = imdbUrl ?: title.imdbUrl,
+                rottenTomatoesCritics = title.rtCritics,
+                rottenTomatoesAudience = title.rtAudience,
+                rottenTomatoesUrl = title.rtUrl,
             )
         }
+
+        /**
+         * The scores for a Discover cover
+         *
+         * @return null if they couldn't be found out right now, so that asking again later may work
+         */
+        suspend fun coverRatings(
+            type: SeerrItemType,
+            tmdbId: Int,
+        ): CoverRatings? = titleRatings(type, tmdbId)?.cover()
+
+        /**
+         * The Rotten Tomatoes scores for the Discover header and details page
+         */
+        suspend fun discoverRating(
+            type: SeerrItemType,
+            tmdbId: Int,
+        ): DiscoverRating? =
+            titleRatings(type, tmdbId)
+                ?.takeUnless { it.rtCritics == null && it.rtAudience == null }
+                ?.let { DiscoverRating(criticRating = it.rtCritics, audienceRating = it.rtAudience?.div(10f)) }
+
+        /**
+         * A title's ratings, kept from before or asked of Seerr and then kept for good
+         *
+         * @return null if they couldn't be found out right now. A title neither site has gets
+         * empty ones, which [RatingsStore] asks about again after a while.
+         */
+        private suspend fun titleRatings(
+            type: SeerrItemType,
+            tmdbId: Int,
+        ): TitleRatings? {
+            ratingsStore.get(type, tmdbId)?.let { return it }
+            if (fetchRating { active.first() } != Fetched.Found(true)) return null
+            return when (type) {
+                SeerrItemType.MOVIE -> {
+                    movieTitleRatings(tmdbId)
+                }
+
+                SeerrItemType.TV -> {
+                    // Seerr has no IMDb scores for shows
+                    when (val rt = fetchRating { api.tvApi.tvTvIdRatingsGet(tvId = tmdbId) }) {
+                        is Fetched.Found -> {
+                            ratingsStore.put(
+                                type,
+                                tmdbId,
+                                TitleRatings(rtCritics = rt.value.criticsScore, rtUrl = allowedRatingPage(rt.value.url)),
+                            )
+                        }
+
+                        Fetched.Missing -> {
+                            ratingsStore.put(type, tmdbId, TitleRatings())
+                        }
+
+                        Fetched.Failed -> {
+                            null
+                        }
+                    }
+                }
+
+                SeerrItemType.PERSON, SeerrItemType.UNKNOWN -> {
+                    TitleRatings()
+                }
+            }
+        }
+
+        private suspend fun movieTitleRatings(tmdbId: Int): TitleRatings? =
+            when (val combined = fetchRating { api.moviesApi.movieMovieIdRatingscombinedGet(tmdbId) }) {
+                is Fetched.Found -> {
+                    val rt = combined.value.rt
+                    ratingsStore.put(
+                        SeerrItemType.MOVIE,
+                        tmdbId,
+                        TitleRatings(
+                            imdb = combined.value.imdb?.criticsScore?.toFloat(),
+                            imdbUrl = allowedRatingPage(combined.value.imdb?.url),
+                            rtCritics = rt?.criticsScore,
+                            rtAudience = rt?.audienceScore,
+                            rtUrl = allowedRatingPage(rt?.url),
+                        ),
+                    )
+                }
+
+                // Neither site has it
+                Fetched.Missing -> {
+                    ratingsStore.put(SeerrItemType.MOVIE, tmdbId, TitleRatings())
+                }
+
+                // Fails as a whole when either site does, so at least get Rotten Tomatoes. Not kept,
+                // so that IMDb's score comes once it can.
+                Fetched.Failed -> {
+                    when (val rt = fetchRating { api.moviesApi.movieMovieIdRatingsGet(tmdbId) }) {
+                        is Fetched.Found -> {
+                            TitleRatings(
+                                rtCritics = rt.value.criticsScore,
+                                rtAudience = rt.value.audienceScore,
+                                rtUrl = allowedRatingPage(rt.value.url),
+                            )
+                        }
+
+                        Fetched.Missing, Fetched.Failed -> {
+                            null
+                        }
+                    }
+                }
+            }
+
+        private fun allowedRatingPage(url: String?): String? = url?.takeIf { MovieRatings.isAllowedRatingPage(it) }
 
         /**
          * Get the combined movie & TV credits of a person as [DiscoverItem]s
@@ -814,3 +912,34 @@ val MediaInfo.jellyfinId: UUID?
 
 val MediaInfo.jellyfinIdAsString: String?
     get() = jellyfinMediaId4k ?: jellyfinMediaId
+
+/**
+ * What came of asking for a rating: Seerr not having one is different from the request failing,
+ * which is worth trying again
+ */
+internal sealed interface Fetched<out T> {
+    data class Found<T>(
+        val value: T,
+    ) : Fetched<T>
+
+    data object Missing : Fetched<Nothing>
+
+    data object Failed : Fetched<Nothing>
+}
+
+internal suspend fun <T> fetchRating(func: suspend () -> T): Fetched<T> =
+    try {
+        Fetched.Found(func.invoke())
+    } catch (ex: CancellationException) {
+        throw ex
+    } catch (ex: ClientException) {
+        if (ex.statusCode == 404) {
+            Fetched.Missing
+        } else {
+            Timber.w("Rating request failed: %s", ex.statusCode)
+            Fetched.Failed
+        }
+    } catch (ex: Exception) {
+        Timber.w("Rating request failed: %s", ex.javaClass.simpleName)
+        Fetched.Failed
+    }
