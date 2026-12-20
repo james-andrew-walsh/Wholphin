@@ -231,7 +231,7 @@ fun DiscoverItemCard(
 private val ImdbYellow = Color(0xFFF5C518)
 
 /**
- * The IMDb score on a cover, in IMDb's yellow so it reads at a glance
+ * The IMDb score on a cover, just the number, in IMDb's yellow so it reads at a glance
  */
 @Composable
 fun CoverImdbBadge(
@@ -239,7 +239,7 @@ fun CoverImdbBadge(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = stringResource(R.string.rating_imdb_score, score),
+        text = "%.1f".format(score),
         style = MaterialTheme.typography.bodySmall,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,

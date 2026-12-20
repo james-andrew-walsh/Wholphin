@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +37,8 @@ import com.github.damontecres.wholphin.data.filter.browseTvFilters
 import com.github.damontecres.wholphin.data.filter.discoverMovieFilters
 import com.github.damontecres.wholphin.data.filter.discoverTvFilters
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.data.model.CoverRatings
+import com.github.damontecres.wholphin.data.model.coverRatingRows
 import com.github.damontecres.wholphin.services.DiscoverTrailerLauncher
 import com.github.damontecres.wholphin.services.FilterOptionCache
 import com.github.damontecres.wholphin.services.KeyValueService
@@ -67,10 +72,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import timber.log.Timber
+
+private const val GRID_COLUMNS = 6
 
 @HiltViewModel(assistedFactory = DiscoverRequestViewModel.Factory::class)
 class DiscoverRequestViewModel
@@ -89,6 +100,18 @@ class DiscoverRequestViewModel
         @Assisted private val initialFilter: DiscoverFilter,
         @Assisted private val persistKey: String?,
     ) : ViewModel() {
+        private val coverLoader = CoverRatingsLoader(viewModelScope) { seerrService.coverRatings(it.type, it.id) }
+
+        /**
+         * The scores on the covers, by item ID
+         */
+        val coverRatings: StateFlow<Map<Int, CoverRatings>> = coverLoader.ratings
+
+        /**
+         * Get the scores for these covers, first to last, in place of whatever was still waiting
+         */
+        fun requestCoverRatings(items: List<DiscoverItem>) = coverLoader.request(items)
+
         @AssistedFactory
         interface Factory {
             fun create(
@@ -408,6 +431,7 @@ fun discoverFilterOptions(
 /**
  * @param persistKey if set, the filter and sort are saved per user under this key and restored
  */
+@OptIn(FlowPreview::class)
 @Composable
 fun DiscoverRequestGrid(
     destination: Destination.DiscoverMoreResult,
@@ -471,6 +495,26 @@ fun DiscoverRequestGrid(
             is DataLoadingState.Success<List<DiscoverItem?>> -> {
                 val gridFocusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) { gridFocusRequester.tryRequestFocus() }
+                val coverRatings by viewModel.coverRatings.collectAsState()
+                // The covers the grid has composed, which are those on screen and about to be
+                val shown = remember(s.data) { mutableStateMapOf<Int, DiscoverItem?>() }
+                LaunchedEffect(s.data) {
+                    snapshotFlow { shown.toMap() }
+                        .distinctUntilChanged()
+                        // Scrolling drops what was waiting, so passing by quickly fetches nothing
+                        .onEach { viewModel.requestCoverRatings(emptyList()) }
+                        .debounce(COVER_SETTLE_MS)
+                        .collect { covers ->
+                            val rowCount = (s.data.size + GRID_COLUMNS - 1) / GRID_COLUMNS
+                            val items =
+                                coverRatingRows(covers.keys.map { it / GRID_COLUMNS }.distinct().sorted(), { true }, rowCount)
+                                    .flatMap { row ->
+                                        (row * GRID_COLUMNS until minOf((row + 1) * GRID_COLUMNS, s.data.size))
+                                            .mapNotNull { covers[it] ?: s.data.getOrNull(it) }
+                                    }
+                            viewModel.requestCoverRatings(items)
+                        }
+                }
                 CardGrid(
                     initialPosition = state.startIndex,
                     pager = s.data,
@@ -484,15 +528,20 @@ fun DiscoverRequestGrid(
                     showJumpButtons = false,
                     showLetterButtons = false,
                     cardContent = { (item, index, onClick, onLongClick, widthPx, mod) ->
+                        DisposableEffect(index, item) {
+                            shown[index] = item
+                            onDispose { shown.remove(index) }
+                        }
                         DiscoverItemCard(
                             item = item,
                             onClick = onClick,
                             onLongClick = onLongClick,
+                            ratings = item?.let { coverRatings[it.id] },
                             modifier = mod,
                             width = Dp.Unspecified,
                         )
                     },
-                    columns = 6,
+                    columns = GRID_COLUMNS,
                     totalLabel =
                         "%,d+".format(SEERR_MAX_RESULTS).takeIf {
                             BuildConfig.BROWSE_DISCOVER_ENABLED && s.data.size >= SEERR_MAX_RESULTS

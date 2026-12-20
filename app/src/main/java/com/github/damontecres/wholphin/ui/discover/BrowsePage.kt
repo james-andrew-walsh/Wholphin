@@ -87,9 +87,8 @@ private const val ROWS_LOADED_AHEAD = 2
 private const val MAX_CONCURRENT_ROW_REQUESTS = 2
 private const val BACKDROP_DELAY_MS = 250L
 
-// Cover scores wait for scrolling to stop, then a few at a time so rows and images aren't starved
-private const val COVER_SETTLE_MS = 400L
-private const val MAX_CONCURRENT_COVER_REQUESTS = 3
+// Cover scores wait for scrolling to stop
+internal const val COVER_SETTLE_MS = 250L
 private const val DEFAULT_COVERS_PER_SCREEN = 8
 
 // Half of a row must be on screen for it to count as on screen
@@ -213,65 +212,17 @@ abstract class BrowseViewModel(
 
     protected abstract suspend fun fetchCoverRatings(item: DiscoverItem): CoverRatings?
 
-    private val _coverRatings = MutableStateFlow<Map<Int, CoverRatings>>(mapOf())
+    private val coverLoader = CoverRatingsLoader(viewModelScope) { fetchCoverRatings(it) }
 
     /**
      * The scores on the covers, by item ID
      */
-    val coverRatings: StateFlow<Map<Int, CoverRatings>> = _coverRatings
-
-    private val coverLock = Any()
-    private val coverQueue = ArrayDeque<DiscoverItem>()
-    private val coverInFlight = mutableSetOf<Int>()
-    private var coverWorkers = 0
+    val coverRatings: StateFlow<Map<Int, CoverRatings>> = coverLoader.ratings
 
     /**
      * Get the scores for these covers, first to last, in place of whatever was still waiting
-     *
-     * Covers already known or being fetched are skipped, so moving a row only fetches its edges.
-     * Requests already sent finish, since their answers will be wanted when scrolling back.
      */
-    fun requestCoverRatings(items: List<DiscoverItem>) {
-        synchronized(coverLock) {
-            val known = _coverRatings.value
-            coverQueue.clear()
-            items
-                .distinctBy { it.id }
-                .filterTo(coverQueue) { it.id !in known && it.id !in coverInFlight }
-            while (coverWorkers < MAX_CONCURRENT_COVER_REQUESTS && coverWorkers < coverQueue.size) {
-                coverWorkers++
-                viewModelScope.launchIO { fetchCovers() }
-            }
-        }
-    }
-
-    private suspend fun fetchCovers() {
-        while (true) {
-            val item =
-                synchronized(coverLock) {
-                    coverQueue.removeFirstOrNull()?.also { coverInFlight.add(it.id) } ?: run {
-                        coverWorkers--
-                        return
-                    }
-                }
-            val result =
-                try {
-                    fetchCoverRatings(item)
-                } catch (ex: CancellationException) {
-                    synchronized(coverLock) { coverWorkers-- }
-                    throw ex
-                } catch (ex: Exception) {
-                    Timber.w("Cover ratings failed: %s", ex.javaClass.simpleName)
-                    null
-                } finally {
-                    synchronized(coverLock) { coverInFlight.remove(item.id) }
-                }
-            // Null means it failed, so leave it out to try again when scrolling next stops
-            if (result != null) {
-                _coverRatings.update { it + (item.id to result) }
-            }
-        }
-    }
+    fun requestCoverRatings(items: List<DiscoverItem>) = coverLoader.request(items)
 
     private val ratingCache =
         CacheBuilder
