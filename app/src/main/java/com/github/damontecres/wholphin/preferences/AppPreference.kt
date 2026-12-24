@@ -63,7 +63,8 @@ sealed interface AppPreference<Pref, T> {
         val SkipForward =
             AppSliderPreference<AppPreferences>(
                 title = R.string.skip_forward_preference,
-                defaultValue = 30,
+                // The same as SkipBack
+                defaultValue = 10,
                 min = 5,
                 max = 5.minutes.inWholeSeconds,
                 interval = 5,

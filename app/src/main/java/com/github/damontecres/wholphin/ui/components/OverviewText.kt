@@ -25,6 +25,8 @@ import com.github.damontecres.wholphin.ui.playSoundOnFocus
 
 /**
  * Show the overview text for an item. Uses a fixed size and allows for clicking.
+ *
+ * To show all of it however long it is, use [Int.MAX_VALUE] lines and an unspecified height.
  */
 @Composable
 fun OverviewText(

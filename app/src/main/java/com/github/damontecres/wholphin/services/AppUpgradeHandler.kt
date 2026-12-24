@@ -45,6 +45,7 @@ import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Handles any changes needed when the app in upgraded on the device such as setting new preferences
@@ -124,6 +125,35 @@ class AppUpgradeHandler
          * build keeps one version number, so [run] doesn't happen when it's updated.
          */
         suspend fun applyBuildDefaults() {
+            applySkipForwardDefault()
+            applyTrickplaySeekDefault()
+        }
+
+        /**
+         * Skipping forward used to default to 30 seconds and now matches skipping back. Only an
+         * install still on the old default changes; any other choice was made in Settings.
+         */
+        private suspend fun applySkipForwardDefault() {
+            try {
+                val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+                if (prefs.getBoolean(SKIP_FORWARD_DEFAULT_KEY, false)) return
+                appPreferences.updateData {
+                    if (it.playbackPreferences.skipForwardMs == OLD_SKIP_FORWARD_MS) {
+                        it.updatePlaybackPreferences {
+                            skipForwardMs = AppPreference.SkipForward.defaultValue.seconds.inWholeMilliseconds
+                        }
+                    } else {
+                        it
+                    }
+                }
+                prefs.edit(true) { putBoolean(SKIP_FORWARD_DEFAULT_KEY, true) }
+                Timber.i("Skip forward default applied")
+            } catch (ex: Exception) {
+                Timber.e(ex, "Exception setting the skip forward default")
+            }
+        }
+
+        private suspend fun applyTrickplaySeekDefault() {
             if (!BuildConfig.TRICKPLAY_SEEK_DEFAULT) return
             try {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(context)
@@ -171,6 +201,8 @@ class AppUpgradeHandler
             const val VERSION_CODE_CURRENT_KEY = "version.current.code"
             const val UPGRADE_BASELINE_KEY = "version.upgrade.baseline"
             const val TRICKPLAY_SEEK_DEFAULT_KEY = "defaults.dpad_seek_trickplay"
+            const val SKIP_FORWARD_DEFAULT_KEY = "defaults.skip_forward_10s"
+            private const val OLD_SKIP_FORWARD_MS = 30_000L
 
             /**
              * The version to run [upgradeApp] from. A flavor with its own version numbers can't
